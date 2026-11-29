@@ -95,7 +95,15 @@ const bucketLabel = (t, unit) => (unit === 'hour'
   : new Date(t).toLocaleDateString(LOC, { weekday: 'short', day: '2-digit', month: '2-digit' }));
 
 // Balken je Stunde bzw. Tag. Antippen/Überfahren zeigt den Wert in der Kopfzeile.
-function bucketBars(values, starts, unit, noun, fmt = nf) {
+function bucketBars(values0, starts0, unit, noun, fmt = nf) {
+  // Ein Tag hat immer 24 Plätze (die Achse zeigt fest 0–24 Uhr): Stunden, die noch kommen, bleiben leer
+  let values = values0; let starts = starts0;
+  if (unit === 'hour' && starts0.length) {
+    const day = dayStart(starts0[0]);
+    const full = []; for (let h = 0; h < 24; h++) { const t = new Date(day); t.setHours(h, 0, 0, 0); if (t.getDate() === day.getDate()) full.push(t.getTime()); }
+    const byStart = new Map(starts0.map((t, i) => [t, values0[i]]));
+    if (full.length > starts0.length && starts0.every((t) => byStart.has(t) && full.includes(t))) { starts = full; values = full.map((t) => byStart.get(t) ?? 0); }
+  }
   const max = Math.max(1, ...values);
   const now = Date.now();
   const n = values.length;
