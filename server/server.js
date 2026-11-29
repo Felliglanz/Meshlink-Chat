@@ -128,23 +128,31 @@ function normNode(n) {
 }
 
 // MeshCore-Kanalart aus dem Schlüssel (psk, 16 Byte): Public = bekannter Schlüssel, Hashtag = erste 16 Byte von
-// sha256("#name"), sonst privat. Der Schlüssel selbst verlässt den Server nie, die App bekommt nur die Art.
+// sha256("#name"), sonst privat. Der Schlüssel bleibt im Server (nur im Speicher, um einen Kanal ändern zu können);
+// die App bekommt nur die Art – und den Schlüssel eines Kanals nur, wenn man ihn ausdrücklich zum Teilen anzeigt.
 const PUBLIC_PSK = '8b3387e9c5cdea6ac9e5edbaa115cd72';
+function keyHex(v0) {
+  const v = str(v0).trim();
+  if (/^[0-9a-f]{32}$/i.test(v)) return v.toLowerCase();
+  if (v && /^[A-Za-z0-9+/=_-]{22,24}$/.test(v)) { try { const b = Buffer.from(v, 'base64'); if (b.length === 16) return b.toString('hex'); } catch { /* kein Schlüssel */ } }
+  return null;
+}
+const tagKey = (name) => crypto.createHash('sha256').update(name.startsWith('#') ? name : `#${name}`).digest('hex').slice(0, 32);
 function channelKind(c, name) {
-  const v = str(c.psk ?? c.secret ?? c.key).trim();
-  let hex = /^[0-9a-f]{32}$/i.test(v) ? v.toLowerCase() : null;
-  if (!hex && v) { try { const b = Buffer.from(v, 'base64'); if (b.length === 16) hex = b.toString('hex'); } catch { /* kein Schlüssel */ } }
+  const hex = keyHex(c.psk ?? c.secret ?? c.key);
   if (!hex) return null; // unbekannt -> die App entscheidet am Namen
   if (hex === PUBLIC_PSK) return 'public';
-  const tag = name.startsWith('#') ? name : `#${name}`;
-  return name && crypto.createHash('sha256').update(tag).digest('hex').slice(0, 32) === hex ? 'hashtag' : 'private';
+  return name && tagKey(name) === hex ? 'hashtag' : 'private';
 }
 function normChannel(c, i) {
   const index = Number(c.index ?? c.channelIndex ?? c.slot ?? c.id ?? i);
   const role = c.role;
   if (role === 0 || role === 'DISABLED' || c.enabled === false) return null;
   const name = str(c.displayName ?? c.name);
-  const kind = state.source?.protocol === 'meshcore' || str(c.protocol).toLowerCase() === 'meshcore' ? channelKind(c, name) : null;
+  const mc = state.source?.protocol === 'meshcore' || str(c.protocol).toLowerCase() === 'meshcore';
+  const kind = mc ? channelKind(c, name) : null;
+  const hex = mc ? keyHex(c.psk ?? c.secret ?? c.key) : null;
+  if (hex) state.channelKeys.set(index, hex); else state.channelKeys.delete(index);
   return { index, name, scope: c.scope || null, kind }; // ohne Namen: die App zeigt „Primär“/„Kanal n“ in ihrer Sprache
 }
 
@@ -245,6 +253,7 @@ const state = {
   activeSourceId: '', // zur Laufzeit gewählte Quelle (nur im Speicher; nach Neustart gilt MM_SOURCE bzw. primär)
   relays: [], // {pk, name, adv} für Repeater-Namen
   pkIndex: new Map(), // erste 12 Hex-Zeichen des Public Keys -> [volle Node-IDs]
+  channelKeys: new Map(), // MeshCore: Kanalindex -> Schlüssel (Hex), nur im Speicher, nie an die App (außer "Schlüssel zeigen")
   chHeard: new Map(), // msgId -> [{hash, name, snr, hops}] – eigene Kanalnachrichten, von MeshMonitor (heardBy)
   chHeardDirty: new Set(),
   dmHeard: new Map(), // msgId -> [{hash, name, snr, hops}] – eigene DMs, von MeshMonitor (heardBy, ab 4.17.3)
@@ -1893,7 +1902,7 @@ async function switchSource(id) {
   });
   state.myNames = new Set(cfg.myName ? [cfg.myName] : []);
   live.buf = []; live.seen.clear(); live.since = Date.now() - 5000; // Live-Pakete der alten Quelle nicht weiter zeigen
-  for (const c of [state.msgs, state.chHeard, state.chHeardDirty, state.otherNames, state.pkIndex, state.reactions, state.scopes, state.delivery, state.dmHeard, state.dmRoute, state.dmEcho, state.resendAt, state.read]) c.clear();
+  for (const c of [state.msgs, state.chHeard, state.chHeardDirty, state.channelKeys, state.otherNames, state.pkIndex, state.reactions, state.scopes, state.delivery, state.dmHeard, state.dmRoute, state.dmEcho, state.resendAt, state.read]) c.clear();
   await tick();
   broadcast('reset', { source: state.source });
   return state.source;
@@ -2172,13 +2181,86 @@ async function handleApi(req, res, url) {
     if (!state.source) await tick();
     if (state.source?.protocol !== 'meshcore') return send(res, 200, { defaultScope: null, regions: [] });
     const [def, reg] = await Promise.allSettled([mm(`${mcp()}/config/default-scope`, { raw: true }), mm(`${mcp()}/saved-regions`, { raw: true })]);
-    const regions = reg.status === 'fulfilled' && Array.isArray(reg.value?.regions) ? reg.value.regions.map((r) => str(r?.name)).filter(Boolean) : [];
+    const rows = reg.status === 'fulfilled' && Array.isArray(reg.value?.regions) ? reg.value.regions.filter((r) => str(r?.name)) : [];
+    const regions = rows.map((r) => str(r.name));
     return send(res, 200, {
       defaultScope: def.status === 'fulfilled' && typeof def.value?.scope === 'string' ? def.value.scope : null,
       regions: [...new Set(regions)].slice(0, 100),
+      regionList: rows.slice(0, 100).map((r) => ({ id: Number(r.id), name: str(r.name) })).filter((r) => Number.isInteger(r.id)),
       readable: def.status === 'fulfilled',
     });
   }
+  // ---- Kanäle und Scopes verwalten (MeshCore). Schreibt über MeshMonitor auf den Companion bzw. in MeshMonitor.
+  if (p.startsWith('/api/manage/') && req.method === 'POST') {
+    if (!state.source) return send(res, 503, { error: T('status.mmDown') });
+    if (state.source.protocol !== 'meshcore') return send(res, 400, { error: T('srv.mcOnly') });
+    const b = await readBody(req);
+    const srcQ = encodeURIComponent(state.source.id);
+    const after = async () => { state.lastMeta = 0; await refreshMeta().catch(() => {}); };
+    const scopeOf = (v) => { if (v == null || v === '') return null; const x = str(v).trim().replace(/^#/, ''); return /^[a-z0-9-]{1,63}$/i.test(x) ? x : undefined; };
+    try {
+      if (p === '/api/manage/channel') {
+        // Anlegen (ohne index) oder ändern. Hashtag: Schlüssel aus dem Namen. Privat: neuer, eingefügter oder bisheriger.
+        const kind = b.kind === 'private' ? 'private' : 'hashtag';
+        let name = str(b.name).trim();
+        if (kind === 'hashtag') name = name.startsWith('#') ? name : `#${name}`;
+        if (!name || name === '#' || Buffer.byteLength(name) > 31 || /[\u0000-\u001f]/.test(name)) return send(res, 400, { error: T('srv.chName') });
+        const scope = b.scope === undefined ? undefined : scopeOf(b.scope);
+        if (b.scope !== undefined && scope === undefined) return send(res, 400, { error: T('srv.scopeBad') });
+        const exists = b.index != null;
+        const index = exists ? Number(b.index) : (() => { const used = new Set(state.channels.map((c) => c.index)); for (let i = 1; i < 40; i++) if (!used.has(i)) return i; return -1; })();
+        if (!Number.isInteger(index) || index < 1 || index > 63) return send(res, index === -1 ? 409 : 400, { error: T(index === -1 ? 'srv.chFull' : 'srv.chIndex') });
+        if (exists && !state.channels.some((c) => c.index === index)) return send(res, 404, { error: T('srv.chIndex') });
+        let hex;
+        let fresh = false;
+        if (kind === 'hashtag') hex = tagKey(name);
+        else if (b.key) { hex = keyHex(b.key); if (!hex) return send(res, 400, { error: T('srv.chKey') }); }
+        else if (!exists || b.newKey) { hex = crypto.randomBytes(16).toString('hex'); fresh = true; }
+        else hex = state.channelKeys.get(index);
+        if (!hex) return send(res, 409, { error: T('srv.chKeyUnknown') });
+        if (hex === PUBLIC_PSK) return send(res, 400, { error: T('srv.chPublic') });
+        const twin = [...state.channelKeys].find(([i, k]) => k === hex && i !== index);
+        if (twin) return send(res, 409, { error: T('srv.chTwin', { name: state.channels.find((c) => c.index === twin[0])?.name || `#${twin[0]}` }) });
+        await mm(`/api/channels/${index}`, { raw: true, method: 'PUT', timeout: 30000, body: { sourceId: state.source.id, name, psk: Buffer.from(hex, 'hex').toString('base64'), ...(scope !== undefined ? { scope } : {}) } });
+        await after();
+        return send(res, 200, { ok: true, index, key: fresh ? hex : undefined });
+      }
+      if (p === '/api/manage/channel-delete') {
+        const index = Number(b.index);
+        if (!Number.isInteger(index) || index < 1 || !state.channels.some((c) => c.index === index)) return send(res, 400, { error: T('srv.chIndex') });
+        await mm(`/api/channels/${index}?sourceId=${srcQ}`, { raw: true, method: 'DELETE', timeout: 30000 });
+        await after();
+        return send(res, 200, { ok: true });
+      }
+      if (p === '/api/manage/channel-key') {
+        // Schlüssel zum Teilen anzeigen (nur auf ausdrücklichen Wunsch; Public ist bekannt, Hashtag folgt aus dem Namen)
+        const index = Number(b.index);
+        const hex = state.channelKeys.get(index);
+        if (!hex) return send(res, 404, { error: T('srv.chKeyUnknown') });
+        return send(res, 200, { key: hex, base64: Buffer.from(hex, 'hex').toString('base64') });
+      }
+      if (p === '/api/manage/default-scope') {
+        const scope = scopeOf(b.scope);
+        if (scope === undefined) return send(res, 400, { error: T('srv.scopeBad') });
+        await mm(`${mcp()}/config/default-scope`, { raw: true, method: 'POST', body: { scope: scope || '' } });
+        return send(res, 200, { ok: true });
+      }
+      if (p === '/api/manage/region') {
+        const name = scopeOf(b.name);
+        if (!name) return send(res, 400, { error: T('srv.scopeBad') });
+        await mm(`${mcp()}/saved-regions`, { raw: true, method: 'POST', body: { name } });
+        return send(res, 200, { ok: true });
+      }
+      if (p === '/api/manage/region-delete') {
+        const id = Number(b.id);
+        if (!Number.isInteger(id) || id < 0) return send(res, 400, { error: 'id' });
+        await mm(`${mcp()}/saved-regions/${id}`, { raw: true, method: 'DELETE' });
+        return send(res, 200, { ok: true });
+      }
+      return send(res, 404, { error: 'not found' });
+    } catch (e) { return mmError(res, e, T); }
+  }
+
   if (p === '/api/advert' && req.method === 'POST') {
     if (!state.source) return send(res, 503, { error: T('status.mmDown') });
     const b = await readBody(req);

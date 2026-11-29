@@ -327,6 +327,24 @@ if (process.env.MOCK_PROTO === 'meshcore') {
       }
       return J(201, { success: true, data: { messageId: `sent-${t}-z`, deliveryState: 'pending' } });
     }
+    // Kanäle wie MeshMonitor: PUT /api/channels/:id schreibt den Slot (psk Base64, 16 Byte), DELETE entfernt ihn samt Nachrichten
+    const chw = /^\/api\/channels\/(\d+)$/.exec(url.pathname);
+    if (chw && (req.method === 'PUT' || req.method === 'DELETE')) {
+      const idx = Number(chw[1]);
+      if (idx === 0) return J(400, { success: false, error: 'Channel 0 is reserved for the MeshCore Public channel and cannot be written to.', code: 'MESHCORE_CHANNEL_ZERO_RESERVED' });
+      if (process.env.MOCK_CH_FORBIDDEN) return J(403, { error: 'Insufficient permissions', code: 'FORBIDDEN', required: { resource: `channel_${idx}`, action: 'write' } });
+      if (req.method === 'DELETE') {
+        channels.splice(0, channels.length, ...channels.filter((c) => c.id !== idx));
+        messages = messages.filter((m) => m.channel !== idx);
+        return J(200, { success: true });
+      }
+      let t = ''; for await (const c of req) t += c; const q = JSON.parse(t || '{}');
+      if (Buffer.from(q.psk || '', 'base64').length !== 16) return J(400, { error: `MeshCore channel secret must decode to exactly 16 bytes` });
+      const row = { id: idx, name: q.name, displayName: q.name, scope: q.scope === undefined ? channels.find((c) => c.id === idx)?.scope ?? null : q.scope || null, psk: q.psk, protocol: 'meshcore' };
+      channels.splice(0, channels.length, ...channels.filter((c) => c.id !== idx), row);
+      channels.sort((a2, b2) => a2.id - b2.id);
+      return J(200, { success: true, data: row });
+    }
     // MeshCore-REST (nicht v1): Scope, Regionen, Advert, Resend, Reaktionen, Kontakt-Werkzeuge, Rooms
     const mc = '/api/sources/mc1/meshcore';
     // Gerätestatus wie MeshMonitor (MeshCore-Ansicht): lokaler Node mit Funkeinstellungen (EU/DE schmal: 869,618 MHz, 62,5 kHz, SF8, CR 4/8)
@@ -417,8 +435,16 @@ if (process.env.MOCK_PROTO === 'meshcore') {
       messages.unshift({ protocol: 'meshcore', id: `sent-${t}-r`, fromNodeId: `mc:${MEPK}`, fromPublicKey: MEPK, fromName: 'Mesh@Home🤖', toNodeId: target.channel === -1 ? target.fromNodeId : '!ffffffff', text: q.emoji, channel: target.channel, createdAt: t, timestamp: t, reactionEmoji: q.emoji, reactionTargetId: target.id });
       return J(200, { success: true, data: { id: `sent-${t}-r` } });
     }
-    if (url.pathname === `${mc}/config/default-scope`) return J(200, { success: true, scope: 'de' });
-    if (url.pathname === `${mc}/saved-regions`) return J(200, { success: true, regions: [{ id: 1, name: 'de-nord' }, { id: 2, name: 'de' }, { id: 3, name: 'nl' }] });
+    // Scopes wie MeshMonitor: Standard-Scope je Quelle, Regionen als globaler Katalog (#3667, #3770)
+    globalThis.scopeCfg ??= { def: 'de', regions: [{ id: 1, name: 'de-nord' }, { id: 2, name: 'de' }, { id: 3, name: 'nl' }], next: 4 };
+    const sc = globalThis.scopeCfg;
+    const body = async () => { let t = ''; for await (const c of req) t += c; return JSON.parse(t || '{}'); };
+    if (url.pathname === `${mc}/config/default-scope` && req.method === 'POST') { sc.def = String((await body()).scope || '').replace(/^#/, ''); return J(200, { success: true, scope: sc.def }); }
+    if (url.pathname === `${mc}/config/default-scope`) return J(200, { success: true, scope: sc.def });
+    if (url.pathname === `${mc}/saved-regions` && req.method === 'POST') { const name = String((await body()).name || ''); if (!sc.regions.some((r) => r.name === name)) sc.regions.push({ id: sc.next++, name }); return J(200, { success: true }); }
+    const rd = new RegExp(`^${mc}/saved-regions/(\\d+)$`).exec(url.pathname);
+    if (rd && req.method === 'DELETE') { sc.regions = sc.regions.filter((r) => r.id !== Number(rd[1])); return J(200, { success: true }); }
+    if (url.pathname === `${mc}/saved-regions`) return J(200, { success: true, regions: sc.regions });
     if (url.pathname === `${mc}/advert` && req.method === 'POST') {
       let body = ''; for await (const c of req) body += c; console.log('[mock-mc] advert', body);
       return J(200, { success: true, data: { mode: JSON.parse(body || '{}').mode } });

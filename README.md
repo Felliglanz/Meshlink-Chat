@@ -337,6 +337,11 @@ if something is broken.
     MeshMonitor stores as status telemetry. Only works for repeaters whose status MeshMonitor fetches regularly.
   - **New on the mesh:** nodes MeshMonitor heard for the first time in the period (needs a MeshMonitor with `firstHeard`).
 - **Mentions:** all `@` mentions of the last 7 days across all channels.
+- **Channels & scopes** (menu, MeshCore): create, rename, scope and delete hashtag and private channels. MeshMonitor
+  writes this straight to the companion; the API token needs write permission for the channel (`channel_<slot>:write`).
+  New private channels come with a random key filled in, shown afterwards for sharing. Deleting needs the name typed
+  in, because MeshMonitor deletes all messages of the channel along with it. Plus the default scope and the list of
+  known regions (“configuration write” permission). MeshMonitor doesn't allow changing Public on slot 0.
 - **Ask the app** (menu): suggestions show up while you type, small typos in names don't matter. If the app doesn't
   understand a question, it says so and suggests fitting ones. It never guesses. Name history, duplicate names and
   heavy senders come from the adverts in MeshMonitor's packet log and only go back as far as the log. Channel senders

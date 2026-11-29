@@ -511,6 +511,35 @@ mark { background: color-mix(in srgb, var(--accent) 30%, transparent); color: in
 .stats-page .note { background: var(--panel); border-left: 4px solid var(--accent); border-radius: 12px; padding: 10px 14px; margin-bottom: 10px; font-size: 14px; box-shadow: var(--shadow); }
 .stats-page .note small { display: block; color: var(--muted); font-size: 12px; margin-top: 3px; }
 .view-stats .segments { flex-wrap: nowrap; }
+/* Kanäle & Scopes verwalten */
+.mgr-list { display: grid; margin: 0 -6px 6px; }
+.mgr-row { display: flex; align-items: center; gap: 10px; padding: 9px 6px; border-radius: 10px; text-align: left; width: 100%; }
+.mgr-row:active { background: var(--quote); }
+.mgr-row > .ico { color: var(--accent); width: 20px; height: 20px; }
+.mgr-row > .ico svg { width: 20px; height: 20px; }
+.mgr-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.mgr-main b { font-weight: 600; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mgr-main small { color: var(--muted); font-size: 12.5px; }
+.mgr-more { color: var(--muted); display: grid; }
+.mgr-more svg { width: 18px; height: 18px; }
+.mgr-def { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.mgr-def > span { display: flex; flex-direction: column; font-size: 15px; }
+.mgr-def small { color: var(--muted); font-size: 12px; }
+.mgr-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.mgr-chip { display: inline-flex; align-items: center; gap: 2px; background: var(--quote); border-radius: 14px; padding: 4px 4px 4px 11px; font-size: 14px; }
+.mgr-chip button { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; color: var(--muted); }
+.mgr-chip button svg { width: 13px; height: 13px; }
+.mgr-add { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+.mgr-add .adm-field { margin: 0; flex: 1; }
+.mgr-kinds { display: flex; gap: 6px; padding: 0 0 6px; }
+.mgr-label { display: block; font-size: 13px; color: var(--muted); padding: 0 4px; }
+.mgr-label .adm-field { color: var(--fg); }
+.mgr-keyrow { display: flex; gap: 8px; align-items: center; }
+.mgr-keyrow .adm-field { font-family: ui-monospace, monospace; font-size: 13.5px; flex: 1; }
+.mgr-keyval { display: flex; align-items: center; gap: 8px; padding: 6px 4px; }
+.mgr-keyval small { color: var(--muted); width: 48px; flex-shrink: 0; }
+.mgr-keyval code { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 13px; background: var(--quote); padding: 6px 8px; border-radius: 8px; user-select: all; }
+
 /* Frag die App */
 .ask-log { background: var(--chat-bg); padding: 12px 12px 4px; display: flex; flex-direction: column; gap: 8px; }
 .ask-intro { margin: auto 0; text-align: center; padding: 16px 8px; color: var(--muted); }

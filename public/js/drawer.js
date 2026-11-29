@@ -54,6 +54,7 @@ export function openDrawer() {
       ${nav ? '' : `<button class="drawer-item ${S.view === 'map' ? 'active' : ''}" data-act="map">${ICON.map}<span>${T('map.title')}</span></button>`}
       ${mc && !nav ? `<button class="drawer-item ${S.view === 'repeaters' ? 'active' : ''}" data-act="repeaters">${ICON.radio}<span>${T('drawer.repeaters')}</span></button>` : ''}
       <button class="drawer-item ${S.view === 'stats' ? 'active' : ''}" data-act="stats">${ICON.chart}<span>${T('stats.title')}</span></button>
+      ${mc ? `<button class="drawer-item ${S.view === 'channels' ? 'active' : ''}" data-act="channels">${ICON.hash}<span>${T('mgr.title')}</span></button>` : ''}
       ${drawerGroup('tools', T('drawer.tools'), S.view === 'packets', `
       ${mc ? `<button class="drawer-item ${S.view === 'packets' ? 'active' : ''}" data-act="packets">${ICON.pulse}<span>${T('drawer.packets')}</span></button>` : ''}
       ${mc ? `<button class="drawer-item" data-act="advert">${ICON.megaphone}<span>${T('advert.title')}</span></button>` : ''}
@@ -103,6 +104,7 @@ export function openDrawer() {
     else if (act === 'rooms') { if (S.view !== 'rooms') go('rooms'); }
     else if (act === 'search') { if (S.view !== 'search') go('search'); }
     else if (act === 'ask') { if (S.view !== 'ask') go('ask'); }
+    else if (act === 'channels') { if (S.view !== 'channels') go('channels'); }
     else if (act === 'stats') { if (S.view !== 'stats') go('stats'); }
     else if (act === 'repeaters') { if (S.view !== 'repeaters') go('repeaters'); }
     else if (act === 'packets') { if (S.view !== 'packets') go('packets'); }

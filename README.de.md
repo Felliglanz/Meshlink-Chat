@@ -336,6 +336,12 @@ Vor jeder Übertragung prüft das Skript die Syntax aller Dateien. Dabei geht ni
     als Status-Telemetrie speichert. Geht nur für Repeater, deren Status MeshMonitor regelmäßig abholt.
   - **Neu im Netz:** Knoten, die MeshMonitor im Zeitraum zum ersten Mal gehört hat (braucht ein MeshMonitor mit `firstHeard`).
 - **Erwähnungen:** alle `@`-Erwähnungen der letzten 7 Tage über alle Kanäle.
+- **Kanäle & Scopes** (Menü, MeshCore): Hashtag- und private Kanäle anlegen, umbenennen, mit eigenem Scope versehen
+  und löschen. Das schreibt MeshMonitor direkt auf den Companion; der API-Token braucht dafür Schreibrechte auf den Kanal
+  (`channel_<Platz>:write`). Bei neuen privaten Kanälen ist ein zufälliger Schlüssel schon eingetragen und wird danach
+  zum Teilen angezeigt. Löschen nur nach Eintippen des Namens, denn MeshMonitor löscht dabei alle Nachrichten des Kanals.
+  Dazu der Standard-Scope und die Liste bekannter Regionen (Recht „Konfiguration schreiben“). Public auf Platz 0 lässt
+  MeshMonitor nicht ändern.
 - **Frag die App** (Menü): Vorschläge erscheinen schon beim Tippen, kleine Tippfehler in Namen sind egal. Versteht die
   App eine Frage nicht, sagt sie das und schlägt passende vor. Sie rät nie. Namensverlauf, Doppelgänger und Vielsender
   kommen aus den Adverts im Paket-Log von MeshMonitor und reichen nur so weit zurück wie das Log. Bei Kanal-Absendern
