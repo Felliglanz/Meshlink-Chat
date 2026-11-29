@@ -56,6 +56,10 @@ const TERMS = {
   scope: ['scope', 'region'], sf: ['sf', 'spreading', 'bandbreite', 'bandwidth', 'coding rate'], trace: ['trace', 'traceroute'],
 };
 
+// Wörter, die in Fragen vorkommen und deshalb allein nie als Knotenname gelten
+const GENERIC = new Set(['repeater', 'repeatern', 'companion', 'room', 'room server', 'sensor', 'knoten', 'node', 'nodes', 'kanal', 'channel',
+  'heute', 'today', 'neu', 'new', 'funk', 'dm', 'dms', 'nachricht', 'message', 'mesh', 'netz', 'public', 'test', 'hallo', 'hilfe', 'help']);
+
 // ------------------------------------------------------------------ Knoten am Namen erkennen
 function candidates() {
   const out = [];
@@ -93,9 +97,13 @@ function findNode(q) {
 function detect(text) {
   const q = norm(text);
   const score = {};
-  for (const [id, kws] of Object.entries(INTENTS)) for (const kw of kws) if (has(q, kw)) score[id] = (score[id] || 0) + kw.length;
+  const hits = [];
+  for (const [id, kws] of Object.entries(INTENTS)) for (const kw of kws) if (has(q, kw)) { score[id] = (score[id] || 0) + kw.length; hits.push(kw); }
   const ranked = Object.entries(score).sort((a, b) => b[1] - a[1]).map(([id]) => id);
-  const node = findNode(q);
+  // Ein Knoten, der wie ein allgemeines Wort heißt („Repeater“) oder dessen Name Teil der erkannten Frage ist
+  // („welcher Repeater …“), zählt nur, wenn die Frage aus nichts als seinem Namen besteht
+  let node = findNode(q);
+  if (node && q.trim() !== node.key && (GENERIC.has(node.key) || hits.some((kw) => kw.includes(node.key) || node.key.includes(kw.trim())))) node = null;
   let term = null;
   for (const [k, kws] of Object.entries(TERMS)) if (kws.some((kw) => has(q, kw) && q.includes(`${kw} `))) { term = k; break; }
   // "Was ist …" ohne bekannten Begriff zählt nicht ("Was ist heute los?"); mit Knoten gelten nur Fragen über ihn
@@ -174,7 +182,7 @@ const ANSWER = {
     }
     if (r.twins?.length && mode !== 'origin') lines.push(L('warn', T('ask.twins', { n: r.twins.length, list: r.twins.slice(0, 4).map((x) => `${x.name} (${x.id.slice(3, 9)}…)`).join(', ') })));
     else if (mode === 'twins') lines.push(L('check', T('ask.noTwins', { name: r.name })));
-    if (r.adverts && mode === 'all') lines.push(L('megaphone', r.adverts.perDay != null && r.adverts.perDay > 48 ? T('ask.advertsMany', { n: nf(r.adverts.n), d: nf(r.adverts.perDay) }) : T('ask.adverts', { n: nf(r.adverts.n), d: r.adverts.perDay != null ? nf(r.adverts.perDay, 1) : '–' })));
+    if (r.adverts?.n && mode === 'all') lines.push(L('megaphone', r.adverts.perDay != null && r.adverts.perDay > 48 ? T('ask.advertsMany', { n: nf(r.adverts.n), d: nf(r.adverts.perDay) }) : T('ask.adverts', { n: nf(r.adverts.n), d: r.adverts.perDay != null ? nf(r.adverts.perDay, 1) : '–' })));
     if (r.msgs && mode === 'all') lines.push(L('chat', T('ask.msgs', { n: r.msgs.n, when: when(r.msgs.last), ch: r.msgs.channels.map((c) => c.name || channelName(c.index)).join(', ') || T('list.dms'), num: nf(r.msgs.n) })));
     if (!lines.length) lines.push(L('info', T('ask.nothing', { name: r.name })));
     const notes = [];

@@ -55,6 +55,8 @@ if (process.env.MOCK_PROTO === 'meshcore') {
     { nodeId: 'mc:b46f' + '1'.repeat(60), publicKey: 'b46f' + '1'.repeat(60), longName: 'RPT Nordhang', advType: 2, isFavorite: true, lastHeard: Math.floor(Date.now() / 1000) - 300, latitude: 51.2402, longitude: 9.9301 },
     { nodeId: 'mc:b3f8' + '2'.repeat(60), publicKey: 'b3f8' + '2'.repeat(60), longName: 'RPT Hafen', advType: 2, isFavorite: true, lastHeard: Math.floor(Date.now() / 1000) - (process.env.MOCK_RPT_SILENT ? 9 * 3600 : 3600), /* MOCK_RPT_SILENT=1: seit 9 Std. still (DM-Diagnose) */ firstHeard: Math.floor(Date.now() / 1000) - 2 * 3600, latitude: 51.2052, longitude: 10.0103 },
     { nodeId: 'mc:b3f8' + '3'.repeat(60), publicKey: 'b3f8' + '3'.repeat(60), longName: 'Bob Handy', advType: 1, firstHeard: Math.floor(Date.now() / 1000) - 1200 },
+    // Wie im echten Netz: ein alter Knoten, der schlicht „Repeater“ heißt (darf „Welcher Repeater …?“ nicht kapern)
+    { nodeId: 'mc:' + 'd7'.repeat(32), publicKey: 'd7'.repeat(32), longName: 'Repeater', advType: 2, lastHeard: Math.floor(Date.now() / 1000) - 668 * 86400 },
     { nodeId: 'mc:' + 'c4'.repeat(32), publicKey: 'c4'.repeat(32), longName: 'Clubhaus-Brett', advType: 3, lastHeard: Math.floor(Date.now() / 1000) - 120, latitude: 51.215, longitude: 9.9900 },
   );
   var packets = []; let pkid = 1;
