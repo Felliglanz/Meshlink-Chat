@@ -2296,6 +2296,30 @@ async function handleApi(req, res, url) {
       return send(res, 200, { known: true, flood, hops: hops.map((h) => ({ hash: h, name: nameForHash(h) })) });
     } catch (e) { return mmError(res, e, T); }
   }
+  // Warum kam eine eigene DM nicht an? Fakten für die Diagnose in der App: aktueller Weg (aus dem Companion), wann jeder
+  // Repeater darauf und der Empfänger zuletzt gehört wurden, gehörte Kopien, Zustellung. Bewerten tut die App.
+  if (p === '/api/dm-diag' && req.method === 'GET') {
+    const m = state.msgs.get(str(url.searchParams.get('id')))?.msg;
+    if (!m || !m.mine || !m.dm || !state.source) return send(res, 404, { error: T('srv.unknownNode') });
+    const pk = pkOf(m.to);
+    const node = nodeById(m.to);
+    const out = {
+      state: m.state || null, rtt: m.rtt ?? null, ts: m.ts, resends: (state.resendAt.get(m.id) || []).length,
+      recipient: { id: m.to, name: node ? nodeLabel(node) : str(m.to).slice(3, 11), lastHeard: node?.lastHeard || null, hops: node?.hops ?? null, known: Boolean(node) },
+      heard: (m.heard || []).filter((r) => r.snr != null).map((r) => ({ hash: r.hash, name: r.name })), heardPath: (m.heard || []).filter((r) => r.snr == null).length,
+      heardDirect: m.heardDirect || [], heardMode: m.heardMode || null, route: null,
+    };
+    if (pk && state.source.protocol === 'meshcore') {
+      try {
+        const c = await companionContact(pk, true);
+        if (c) {
+          const { hops, flood } = contactRoute(c);
+          out.route = { flood, hops: hops.map((h) => { const n = nodeForHash(h); return { hash: h, name: n ? nodeLabel(n) : nameForHash(h), id: n?.id || null, lastHeard: n?.lastHeard || null }; }) };
+        } else out.route = { unknownContact: true, hops: [], flood: true };
+      } catch (e) { if (e.status !== 403) return mmError(res, e, T); out.routeForbidden = true; }
+    }
+    return send(res, 200, out);
+  }
   // Wege aller Kontakte des Companions für die Kontaktliste: id -> Zahl der Hops (0 = direkt) oder 'flood'.
   // Kommt aus derselben gemerkten Kontaktliste wie /api/node/contact, kein eigener Abruf je Kontakt.
   if (p === '/api/contacts/routes' && req.method === 'GET') {

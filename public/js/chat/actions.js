@@ -7,6 +7,7 @@ import { ICON } from '../core/icons.js';
 import { closeSheet, openSheet, toast } from '../ui.js';
 import { canReactTo, channelName, isMine, nodeName, reactionsSupported, relayLabel } from '../data.js';
 import { floodResend, msgScope, resend, resendInfo, resetDmPath } from './meta.js';
+import { openDiag } from './diag.js';
 import { go, scheduleRender } from '../nav.js';
 import { renderMessages, renderReplyBar } from './view.js';
 import { sendReaction } from './composer.js';
@@ -80,7 +81,7 @@ export function setupMessageGestures() {
   el.addEventListener('pointercancel', swipeEnd);
   el.addEventListener('pointerdown', (e) => {
     const b = e.target.closest('.bubble');
-    if (!b || e.button > 0 || e.target.closest('[data-heard], [data-resend], [data-route-map], [data-route-reset], [data-geo], a')) return;
+    if (!b || e.button > 0 || e.target.closest('[data-heard], [data-resend], [data-diag], [data-route-map], [data-route-reset], [data-geo], a')) return;
     start = { x: e.clientX, y: e.clientY };
     const id = b.closest('.row').dataset.id;
     timer = setTimeout(() => { timer = null; navigator.vibrate?.(15); openActions(id); }, 420);
@@ -107,6 +108,8 @@ export function setupMessageGestures() {
       showOnMap({ title: `📍 ${T('loc.of', { name: who })}`, numberFrom: 0, points: [{ lat, lon, label: `📍 ${who}`, tag: '📍' }, ...(S.mePos && !(m && isMine(m)) ? [{ me: true, label: T('common.you') }] : [])] });
       return;
     }
+    const dg = e.target.closest('[data-diag]');
+    if (dg) { const m = S.msgs.get(dg.dataset.diag); if (m) openDiag(m); return; }
     const rr = e.target.closest('[data-route-reset]');
     if (rr) {
       const m = S.msgs.get(rr.dataset.routeReset);

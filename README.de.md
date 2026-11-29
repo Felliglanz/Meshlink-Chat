@@ -256,6 +256,10 @@ Vor jeder Übertragung prüft das Skript die Syntax aller Dateien. Dabei geht ni
   Repeater, der wirklich gesendet hat, mit seinem SNR und dahinter den Restweg. Nach der Zustellung (✓✓) steht in den
   Details der **Weg zum Empfänger**, den der Empfänger mit der Bestätigung zurückmeldet (gilt ab da für neue DMs). Eine eigene DM lange
   drücken bietet **Pfad zurücksetzen** und, solange sie nicht zugestellt ist, **per Flood neu senden**.
+- **„Warum?“** an einer DM ohne Bestätigung: MeshLink prüft, ob der Empfänger lange still ist, ob ein Repeater auf dem
+  festen Weg seit Stunden nicht gehört wurde und ob dein Gerät die DM überhaupt weitergeben hörte. Daraus wird ein
+  Satz wie „Der feste Weg ist veraltet“ samt passendem Knopf (Pfad zurücksetzen und per Flood senden, erneut senden).
+  Dieselbe Diagnose gibt „Frag die App“ auf „Warum kam meine DM nicht an?“.
 - **Empfangen:** `↳ 2 Hops · 1B` zeigt den Weg zu dir und die Hash-Größe (1/2/3 Byte je Repeater-Kennung).
   „Weg auf Karte zeigen“ zeigt die Strecke mit Luftlinie je Teilstück.
 - **↻ Nochmal** (wenn noch kein Repeater sie gehört hat bzw. eine DM unbestätigt ist; ab 30 s, max. 3×, bis 1 Std.):

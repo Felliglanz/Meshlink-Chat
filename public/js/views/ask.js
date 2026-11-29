@@ -12,6 +12,7 @@ import { permHint } from '../ui.js';
 import { channelName, isMine, nodeName, relayLabel } from '../data.js';
 import { go } from '../nav.js';
 import { airLevel, airOf, dayStart, glanceLines, pct } from './stats.js';
+import { diagnose, needsDiag } from '../chat/diag.js';
 
 // ------------------------------------------------------------------ Text vergleichen
 // Kleinbuchstaben, ohne Akzente/Umlaut-Punkte, ß = ss, Satzzeichen = Leerzeichen
@@ -37,7 +38,7 @@ const INTENTS = {
   twins: ['doppelganger', 'gleichen namen', 'selben namen', 'gleicher name', 'gleichnamig', 'nachahm', 'falscher', 'falsche', 'fake', 'duplicate', 'same name', 'impersonat', 'twin'],
   origin: ['woher', 'wo kommt', 'wo steht', 'wo ist', 'wo sitzt', 'herkunft', 'richtung', 'standort', 'wie weit weg', 'where', 'location', 'direction', 'how far'],
   last: ['zuletzt', 'wann', 'online', 'erreichbar', 'noch da', 'lebt', 'last heard', 'last seen', 'when', 'is alive', 'still there', 'reachable'],
-  mydm: ['meine dm', 'meine letzte', 'letzte dm', 'letzte nachricht', 'angekommen', 'zugestellt', 'bestatigt', 'bestatigung', 'my dm', 'my last', 'last dm', 'delivered', 'arrived', 'receipt'],
+  mydm: ['warum kam', 'nicht angekommen', 'kam nicht an', 'why did', 'didnt arrive', 'not delivered', 'meine dm', 'meine letzte', 'letzte dm', 'letzte nachricht', 'angekommen', 'zugestellt', 'bestatigt', 'bestatigung', 'my dm', 'my last', 'last dm', 'delivered', 'arrived', 'receipt'],
   neighbors: ['bringt mir', 'nachbar', 'wichtigste repeater', 'welcher repeater', 'hore ich', 'hor ich', 'direkt gehort', 'neighbo', 'best repeater', 'which repeater', 'hear directly'],
   far: ['weitest', 'reichweite', 'am weitesten', 'entfernung', 'farthest', 'furthest', 'range', 'distance'],
   new: ['neu im netz', 'neue knoten', 'neue nodes', 'neues', 'neu ', 'zum ersten mal', 'new nodes', 'new on', 'whats new', 'first time'],
@@ -215,6 +216,10 @@ const ANSWER = {
     if (m.heardDirect?.length) lines.push(L('radio', T('ask.dmDirect', { name: m.heardDirect[0].via ? relayLabel(m.heardDirect[0].via) : T('heard.directVia') })));
     else if (heard.length) lines.push(L('radio', T('ask.dmHeard', { n: heard.length, list: heard.slice(0, 3).map(relayLabel).join(', ') })));
     if (m.outRoute) lines.push(L('hops', m.outRoute.hops.length ? T('ask.dmRoute', { path: m.outRoute.hops.map(relayLabel).join(' › ') }) : m.outRoute.flood ? T('ask.dmRouteFlood') : T('ask.dmRouteDirect')));
+    // Nicht angekommen: dieselbe Diagnose wie im Chat ("Warum?")
+    if (needsDiag(m)) {
+      try { const r = await diagnose(m); lines.push(...r.lines.slice(1).filter(([i]) => i !== 'radio' && i !== 'mail'), r.verdict); } catch { /* ohne Diagnose */ }
+    }
     return { lines, actions: [{ label: T('ask.openChat'), chat: `dm:${m.to}` }] };
   },
 
@@ -293,7 +298,7 @@ const ANSWER = {
 };
 
 // ------------------------------------------------------------------ Vorschläge
-const SUGGEST = () => [T('ask.s.today'), T('ask.s.renames'), T('ask.s.mydm'), T('ask.s.air'), T('ask.s.new'), T('ask.s.neighbors'), T('ask.s.busy'), T('ask.s.repeaters'), T('ask.s.twins'), T('ask.s.far'), T('ask.s.snr')];
+const SUGGEST = () => [T('ask.s.today'), T('ask.s.renames'), T('ask.s.mydm'), T('ask.s.why'), T('ask.s.air'), T('ask.s.new'), T('ask.s.neighbors'), T('ask.s.busy'), T('ask.s.repeaters'), T('ask.s.twins'), T('ask.s.far'), T('ask.s.snr')];
 const NODE_SUGGEST = (name) => [T('ask.t.profile', { name }), T('ask.t.last', { name }), T('ask.t.origin', { name }), T('ask.t.names', { name })];
 function suggestFor(text) {
   const q = norm(text);

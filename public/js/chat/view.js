@@ -9,6 +9,7 @@ import { convOf, convTitle, isMine, isOwnOther, markRead, node, nodeName, render
 import { effectiveScope, openScopePicker, scopeHtml } from '../scope.js';
 import { convPref, openConvPrefs } from '../prefs.js';
 import { heardBadge, heardList, resendButton, scopeTag } from './meta.js';
+import { diagButton } from './diag.js';
 import { statusLine } from '../nav.js';
 import { insertLocation, setupComposer, toggleEmojiPanel, updateCount } from './composer.js';
 import { setupMessageGestures } from './actions.js';
@@ -133,7 +134,7 @@ export function renderMessages() {
             ${tgt ? `<div class="quote" data-jump="${esc(tgt.id)}"><b>${esc(isMine(tgt) ? T('common.you') : nodeName(tgt.from))}</b><span>${esc(tgt.text)}</span></div>` : m.replyId != null ? `<div class="quote"><span class="muted">${T('chat.replyOld')}</span></div>` : ''}
             <div class="text">${renderText(m.text)}</div>
             ${heardList(m)}
-            <div class="meta">${heardBadge(m)}${isMine(m) || isOwnOther(m) ? scopeTag(m) : ''}${resendButton(m)}${m.hops != null && !mine && S.source?.protocol !== 'meshcore' ? `<span class="hops">${m.hops}↯</span>` : ''}${hm(m.ts)}${mine ? stateIcon(m.state) : ''}</div>
+            <div class="meta">${heardBadge(m)}${isMine(m) || isOwnOther(m) ? scopeTag(m) : ''}${resendButton(m)}${diagButton(m)}${m.hops != null && !mine && S.source?.protocol !== 'meshcore' ? `<span class="hops">${m.hops}↯</span>` : ''}${hm(m.ts)}${mine ? stateIcon(m.state) : ''}</div>
           </div>
           ${chips.size ? `<div class="reacts">${[...chips].map(([e, c]) => `<button class="chip ${c.mine ? 'chip-mine' : ''}" data-react="${esc(e)}" data-target="${esc(m.id)}" title="${esc(c.who.join(', '))}">${esc(e)}${c.n > 1 ? `<span>${c.n}</span>` : ''}</button>`).join('')}</div>` : ''}
         </div>

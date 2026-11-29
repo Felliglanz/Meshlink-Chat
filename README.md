@@ -257,6 +257,10 @@ if something is broken.
   actually transmitted, with its SNR, followed by the remaining route. After delivery (✓✓) the details show the
   **path to the recipient** that the recipient reports back with the acknowledgement (used for new DMs from then on). Long-pressing your own DM
   offers **reset path** and, as long as it isn't delivered, **resend by flood**.
+- **“Why?”** on a DM without a receipt: MeshLink checks whether the recipient has been silent for long, whether a
+  repeater on the fixed route hasn't been heard for hours and whether your device heard the DM being passed on at
+  all. The result is a sentence like “the fixed route is outdated” plus the fitting button (reset path and send by
+  flood, resend). “Ask the app” gives the same diagnosis for “Why didn't my DM arrive?”.
 - **Received:** `↳ 2 hops · 1B` shows the path to you and the hash size (1/2/3 bytes per repeater ID).
   "Show path on map" shows the route with the straight-line distance of each leg.
 - **↻ Again** (if no repeater has heard it yet or a DM is unacknowledged; after 30 s, max. 3×, up to 1 h):
