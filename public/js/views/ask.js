@@ -150,7 +150,7 @@ const ANSWER = {
     const lines = [];
     const n = r.node;
     if (n && mode === 'all') {
-      lines.push(L('user', [TYPE()[n.type] || T('ask.typeUnknown'), n.fav ? T('ask.isFav') : ''].filter(Boolean).join(' · ')));
+      lines.push(L({ 2: 'radio', 3: 'home', 4: 'thermo' }[n.type] || 'user', [TYPE()[n.type] || T('ask.typeUnknown'), n.fav ? T('ask.isFav') : ''].filter(Boolean).join(' · ')));
       if (n.firstHeard) lines.push(L('clock', T('ask.firstHeard', { when: when(n.firstHeard) })));
       if (n.lastHeard) lines.push(L('clock', T('ask.lastHeardShort', { ago: ago(n.lastHeard) })));
     }

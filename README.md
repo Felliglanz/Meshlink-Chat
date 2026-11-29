@@ -11,7 +11,7 @@ MeshLink Chat sits on top of your [MeshMonitor](https://github.com/Yeraze/meshmo
 chat app with a map, live packets, a packet analyzer and push notifications.
 Built for **MeshCore**. Meshtastic sources get the basics (chat, contacts, map).
 
-`v1.9.0` · English & Deutsch · no npm dependencies · no build step · MIT license
+`v1.10.0` · English & Deutsch · no npm dependencies · no build step · MIT license
 
 </div>
 
@@ -76,6 +76,11 @@ Switch the colour scheme per device right in the ☰ menu.
   <img src="docs/screenshots/dm.png" width="190" alt="DM with the path to the recipient">
   <img src="docs/screenshots/packets.png" width="190" alt="Packet analyzer: list">
   <img src="docs/screenshots/stats.png" width="190" alt="Statistics">
+</p>
+<p align="center">
+  <img src="docs/screenshots/ask.png" width="240" alt="Ask the app: profile with duplicate name">
+  <img src="docs/screenshots/diag.png" width="240" alt="Why didn't the DM arrive?">
+  <img src="docs/screenshots/channels.png" width="240" alt="Manage channels and scopes">
 </p>
 <p align="center">
   <img src="docs/screenshots/reach.png" width="240" alt="Reach of a repeater">

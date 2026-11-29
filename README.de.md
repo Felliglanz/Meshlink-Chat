@@ -11,7 +11,7 @@ MeshLink Chat setzt sich auf deinen [MeshMonitor](https://github.com/Yeraze/mesh
 Chat-App mit Karte, Live-Paketen, Paket-Analyzer und Push-Benachrichtigungen.
 Gebaut für **MeshCore**. Meshtastic-Quellen bekommen den Grundumfang (Chat, Kontakte, Karte).
 
-`v1.9.0` · Deutsch & English · keine npm-Abhängigkeiten · kein Build-Schritt · MIT-Lizenz
+`v1.10.0` · Deutsch & English · keine npm-Abhängigkeiten · kein Build-Schritt · MIT-Lizenz
 
 </div>
 
@@ -76,6 +76,11 @@ mitgelieferten Schrift Inter. Das Farbschema stellst du pro Gerät direkt im ☰
   <img src="docs/screenshots/dm.png" width="190" alt="DM mit Weg zum Empfänger">
   <img src="docs/screenshots/packets.png" width="190" alt="Paket-Analyzer: Liste">
   <img src="docs/screenshots/stats.png" width="190" alt="Statistik">
+</p>
+<p align="center">
+  <img src="docs/screenshots/ask.png" width="240" alt="Frag die App: Steckbrief mit Doppelgänger">
+  <img src="docs/screenshots/diag.png" width="240" alt="Warum kam die DM nicht an?">
+  <img src="docs/screenshots/channels.png" width="240" alt="Kanäle und Scopes verwalten">
 </p>
 <p align="center">
   <img src="docs/screenshots/reach.png" width="240" alt="Reach eines Repeaters">
