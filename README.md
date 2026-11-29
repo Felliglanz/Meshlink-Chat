@@ -248,8 +248,9 @@ if something is broken.
   back (with MeshCore, "send reactions" must be allowed for the source in MeshMonitor).
 - **The antenna symbol with a number** under your own channel messages shows how many repeaters were heard forwarding it. Tap it to see them
   with their position in the path and SNR. An SNR value only exists for the station your device heard directly.
-  The others only appear in the path. Echoes are matched by the packet's encrypted bytes, which are identical in every
-  copy. So echoes after a resend count too, and someone sending the same text at the same time is not counted.
+  The others only appear in the path. The list comes straight from MeshMonitor (`heardBy`): it decrypts every heard
+  copy and compares name and text. So echoes after a resend count too, and someone sending the same text at the same
+  time is not counted.
 - **Your own DM:** the antenna symbol appears once MeshMonitor has heard repeater echoes. MeshLink looks up the heard
   copies in the packet log and separates **flood** from **fixed route**: on a fixed route every repeater removes itself
   from the path before passing it on, so the heard copy only names the rest. MeshLink therefore shows the repeater that

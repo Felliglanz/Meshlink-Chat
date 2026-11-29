@@ -314,7 +314,15 @@ if (process.env.MOCK_PROTO === 'meshcore') {
         // "#noecho" = keine Echos (z. B. für Resend-Tests); "#clash" = jemand anderes schreibt gleichzeitig denselben Text
         const m = messages[0];
         grpPacket(m, 300, [], null);
-        if (!q.text.includes('#noecho')) { grpPacket(m, 1500, ['b46f'], 11.75); grpPacket(m, 2500, ['b3f8'], 12.25); grpPacket(m, 3500, ['b3f8', 'fd67'], -7.75); }
+        if (!q.text.includes('#noecho')) {
+          grpPacket(m, 1500, ['b46f'], 11.75); grpPacket(m, 2500, ['b3f8'], 12.25); grpPacket(m, 3500, ['b3f8', 'fd67'], -7.75);
+          // Wie MeshMonitor (#3700): ordnet die Kopien selbst zu und hängt heardBy an die Nachricht (Position ab 0)
+          const hb = [];
+          const heard = (dt, list) => setTimeout(() => { for (const x of list) { const o = hb.find((y) => y.hash === x.hash); if (o) { o.hops = Math.min(o.hops, x.hops); if (x.snr != null) o.snr = Math.max(o.snr ?? -99, x.snr); } else hb.push({ ...x }); } m.heardBy = hb.map((x) => ({ ...x })); }, dt);
+          heard(1700, [{ hash: 'b46f', name: 'RPT Nordhang', snr: 11.75, hops: 0 }]);
+          heard(2700, [{ hash: 'b3f8', name: 'RPT Hafen', snr: 12.25, hops: 0 }]);
+          heard(3700, [{ hash: 'b3f8', name: 'RPT Hafen', snr: null, hops: 0 }, { hash: 'fd67', name: null, snr: -7.75, hops: 1 }]);
+        }
         if (q.text.includes('#clash')) grpPacket({ ...m, id: `${m.id}-fremd`, fromName: 'Alex' }, 2000, ['c4c4'], 4);
       }
       return J(201, { success: true, data: { messageId: `sent-${t}-z`, deliveryState: 'pending' } });
@@ -474,6 +482,8 @@ if (process.env.MOCK_PROTO === 'meshcore') {
       if (m.channel >= 0) {
         grpPacket(m, 300, [], null); grpPacket(m, 1500, ['b46f'], 10); grpPacket(m, 2600, ['b46f', '7a7a'], -3.5);
         grpPacket({ ...m, id: `${m.id}-fremd`, fromName: 'Alex' }, 2000, ['b3f8'], 6);
+        // MeshMonitor ergänzt heardBy auch nach einem Resend (der fremde Absender zählt nicht)
+        setTimeout(() => { const hb = (m.heardBy || []).map((x) => ({ ...x })); if (!hb.some((x) => x.hash === 'b46f')) hb.push({ hash: 'b46f', name: 'RPT Nordhang', snr: 10, hops: 0 }); if (!hb.some((x) => x.hash === '7a7a')) hb.push({ hash: '7a7a', name: null, snr: -3.5, hops: 1 }); m.heardBy = hb; }, 2800);
       } else if (m.deliveryStatus === 'failed') {
         // DM: wie MeshMonitor – gleiche ID, bleibt "failed", bis das ACK des Resends kommt (hier nach 3 s)
         setTimeout(() => { m.deliveryStatus = 'delivered'; m.roundTripMs = 1890; }, 3000);

@@ -66,7 +66,7 @@ export function renderText(text) {
   return out + renderMentions(text.slice(last));
 }
 export const mentionsMe = (m) => { const me = myName(); return Boolean(me) && m.text.includes(`@[${me}]`); };
-export const ECHO_WINDOW_MS = 60000;
+export const ECHO_WINDOW_MS = 40000; // wie im Server: MeshMonitor ordnet Echos bis ~30 s nach dem Senden zu
 export const relayLabel = (r) => r.name || `#${r.hash}`;
 // Ab wann Echos einer eigenen Nachricht kommen können: Senden bzw. das letzte Resend (der Server sucht dann wieder 1 Min.)
 export const echoSince = (m) => Math.max(m.ts, S.resends?.get(m.id)?.at || 0);

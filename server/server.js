@@ -245,17 +245,13 @@ const state = {
   activeSourceId: '', // zur Laufzeit gewählte Quelle (nur im Speicher; nach Neustart gilt MM_SOURCE bzw. primär)
   relays: [], // {pk, name, adv} für Repeater-Namen
   pkIndex: new Map(), // erste 12 Hex-Zeichen des Public Keys -> [volle Node-IDs]
-  heard: new Map(), // msgId -> Map(hash -> {hash, name, snr, hops, count})
+  chHeard: new Map(), // msgId -> [{hash, name, snr, hops}] – eigene Kanalnachrichten, von MeshMonitor (heardBy)
+  chHeardDirty: new Set(),
   dmHeard: new Map(), // msgId -> [{hash, name, snr, hops}] – eigene DMs, von MeshMonitor (heardBy, ab 4.17.3)
   dmEcho: new Map(), // msgId -> {mode, heard, direct} – gehörte Kopien einer eigenen DM, nach Flood/festem Weg getrennt (Paket-Log)
   dmRoute: new Map(), // msgId -> {hops, flood} – Weg einer zugestellten eigenen DM (Kontakt-Pfad nach dem ACK); null = schon versucht
   dmHeardDirty: new Set(),
-  seenPackets: new Set(),
-  echoKey: new Map(), // msgId -> Fingerabdruck (verschlüsselte Bytes) der eigenen Kanalnachricht
-  echoByKey: new Map(), // Fingerabdruck -> msgId
   resendAt: new Map(), // msgId -> [Zeitpunkte der Resends] (öffnet jeweils ein neues Echo-Fenster)
-  lastPacketTs: 0,
-  backfilled: new Set(),
   reactions: new Map(), // MeshCore: msgId -> {target, emoji} (aus /api/sources/…/meshcore/messages)
   scopes: new Map(), // MeshCore: msgId -> {name, code} – Scope/Region, mit der die Nachricht gesendet wurde
   delivery: new Map(), // MeshCore: msgId -> {state, rtt} – Zustellung eigener DMs (ACK vom Empfänger)
@@ -444,7 +440,7 @@ async function pollMessages() {
   // v1 liefert weder die Zuordnung von Reaktionen noch den Scope einer Nachricht. Beides steht im
   // MeshCore-Teil der API; er wird nur abgerufen, wenn wirklich neue Nachrichten da sind.
   if (state.source.protocol === 'meshcore') {
-    const need = full || pendingDms().length || recentOwnDms() || rawList.some((r) => !state.msgs.has(str(r.id)) && !state.scopes.has(str(r.id)));
+    const need = full || pendingDms().length || recentOwnDms() || echoOpen() || rawList.some((r) => !state.msgs.has(str(r.id)) && !state.scopes.has(str(r.id)));
     if (need) {
       const seen = await fetchReactions(full).catch((e) => { console.error('[react]', e.status || '', e.message); return null; });
       // Volles Mesh: eine wartende DM ist schon aus den letzten 200 gerutscht (typisch nach einem Resend Minuten später).
@@ -478,13 +474,21 @@ async function pollMessages() {
   }
   for (const id of state.dmHeardDirty) queueDmEcho(id);
   state.dmHeardDirty.clear();
+  // Neue Repeater-Echos zu eigenen Kanalnachrichten
+  for (const id of state.chHeardDirty) {
+    const e = state.msgs.get(id);
+    if (!e || seenNow.has(id)) continue;
+    e.msg.heard = heardFor(id);
+    e.sig = JSON.stringify(e.msg);
+    changed.push(e.msg);
+  }
+  state.chHeardDirty.clear();
   // Speicher begrenzen
   if (state.msgs.size > cfg.historyLimit * 3) {
     const sorted = [...state.msgs.values()].sort((a, b) => a.msg.ts - b.msg.ts);
     for (const e of sorted.slice(0, state.msgs.size - cfg.historyLimit * 2)) state.msgs.delete(e.msg.id);
   }
-  for (const id of state.heard.keys()) if (!state.msgs.has(id)) state.heard.delete(id);
-  for (const [id, key] of state.echoKey) if (!state.msgs.has(id)) { state.echoKey.delete(id); state.echoByKey.delete(key); }
+  for (const id of state.chHeard.keys()) if (!state.msgs.has(id)) state.chHeard.delete(id);
   for (const id of state.resendAt.keys()) if (!state.msgs.has(id)) state.resendAt.delete(id);
   if (state.dmHeard.size > 500) for (const id of state.dmHeard.keys()) if (!state.msgs.has(id)) state.dmHeard.delete(id);
   if (state.dmEcho.size > 500) for (const id of state.dmEcho.keys()) if (!state.msgs.has(id)) state.dmEcho.delete(id);
@@ -493,41 +497,22 @@ async function pollMessages() {
   if (state.reactions.size > 3000) for (const id of state.reactions.keys()) if (!state.msgs.has(id)) state.reactions.delete(id);
   if (state.scopes.size > 3000) for (const id of state.scopes.keys()) if (!state.msgs.has(id)) state.scopes.delete(id);
   if (state.delivery.size > 3000) for (const id of state.delivery.keys()) if (!state.msgs.has(id)) state.delivery.delete(id);
-  for (const id of state.backfilled) if (!state.msgs.has(id)) state.backfilled.delete(id);
   if (changed.length) broadcast('messages', changed);
 }
 
 // ---------------------------------------------------------------- Repeater-Echos ("gehört von")
-// Eine gesendete Kanalnachricht wird von Repeatern weitergesendet; unser Node hört diese Kopien.
-// MeshMonitor protokolliert sie entschlüsselt im Paket-Log (GRP_TXT + plaintext + path_hops + raw_hex).
-// Zuordnung über den Fingerabdruck: Repeater ändern beim Weiterleiten nur den Weg im Paketkopf, die
-// verschlüsselten Bytes dahinter bleiben gleich – auch bei einem Resend (gleiche Bytes, gleicher Zeitstempel).
-// Text und Zeit dienen nur, um den Fingerabdruck einmal zu finden (oder wenn ein Paket ohne raw_hex kommt).
-
-const ECHO_WINDOW_MS = 60000; // so lange nach dem Senden bzw. nach jedem Resend nach Echos schauen
-const ECHO_MAX_AGE_MS = 3600000 + ECHO_WINDOW_MS; // Resend geht höchstens 1 Std. nach dem Senden
-
-// Fingerabdruck eines MeshCore-Pakets: alles hinter Kopf, Transport-Codes und Weg (null = nicht lesbar)
-function payloadKey(p) {
-  const hex = str(p.raw_hex).toLowerCase();
-  if (hex.length < 6 || hex.length % 2 || !/^[0-9a-f]+$/.test(hex)) return null;
-  const b = Buffer.from(hex, 'hex');
-  const route = b[0] & 0x03;
-  let i = route === 0 || route === 3 ? 5 : 1; // TRANSPORT_FLOOD/-DIRECT: 4 Byte Transport-Codes
-  if (i >= b.length) return null;
-  const n = b[i] & 0x3f, size = (b[i] >> 6) + 1; // Pfadlänge: untere 6 Bit Anzahl, obere 2 Bit Hash-Größe − 1
-  i += 1 + n * size;
-  if (Array.isArray(p.path_hops) && p.path_hops.length !== n) return null; // passt nicht zum Weg -> lieber nicht raten
-  return i < b.length ? b.subarray(i).toString('hex') : null;
-}
-// Zeitpunkte, ab denen Echos einer eigenen Nachricht kommen: Senden und jedes Resend
+// Eine gesendete Nachricht wird von Repeatern weitergesendet; unser Gerät hört diese Kopien. MeshMonitor ordnet
+// sie selbst zu (Kanal: entschlüsselt und mit "Name: Text" verglichen, auch nach einem Resend) und liefert die
+// Liste als heardBy an der Nachricht im MeshCore-Teil der API. MeshLink übernimmt sie, wie sie ist (Position ab 1).
+// Echos kommen bis etwa 30 s nach dem Senden bzw. nach jedem Resend; so lange wird öfter nachgesehen.
+const ECHO_WINDOW_MS = 40000;
 const echoStarts = (m) => [m.ts, ...(state.resendAt.get(m.id) || [])];
-const inEchoWindow = (t, m) => echoStarts(m).some((w) => t >= w - 2000 && t <= w + ECHO_WINDOW_MS);
-// Klartext eines Gruppen-Pakets ist "Name: Text"; bekannte eigene Namen zuerst, ohne Namen wie bisher
-function ownText(plain, m) {
-  if (plain === m.text) return true;
-  const names = [m.name, ...state.myNames].filter(Boolean);
-  return names.length ? names.some((n) => plain === `${n}: ${m.text}`) : plain.endsWith(`: ${m.text}`);
+// heardBy von MeshMonitor -> Liste wie in der App (Position ab 1, SNR nur beim selbst gehörten Repeater)
+function heardList(heardBy) {
+  return heardBy.slice(0, 32).map((h) => {
+    const hash = str(h?.hash).toLowerCase().slice(0, 16);
+    return hash ? { hash, name: str(h.name) || nameForHash(hash) || null, snr: Number.isFinite(Number(h.snr)) && h.snr != null ? Number(h.snr) : null, hops: Number.isFinite(Number(h.hops)) && h.hops != null ? Number(h.hops) + 1 : null } : null;
+  }).filter(Boolean).sort((a, b) => (a.hops ?? 99) - (b.hops ?? 99) || (b.snr ?? -99) - (a.snr ?? -99));
 }
 
 function nameForHash(h) {
@@ -1053,8 +1038,8 @@ function addOwnMsg(g, m) {
     return;
   }
   if (Date.now() - m.ts < ECHO_WINDOW_MS || g.reach.length >= 5000) return;
-  // Bekannt, wenn MeshLink die Echos geprüft hat (letzte 6 Std.) oder MeshMonitor heardBy mitliefert
-  const own = state.backfilled.has(m.id) ? (m.heard || []).length : null;
+  // Bekannt, wenn MeshMonitor heardBy mitliefert (fehlt es, gab es keins – das klärt ownSummary)
+  const own = state.chHeard.has(m.id) ? state.chHeard.get(m.id).length : null;
   g.reach.push({ n: Math.max(own ?? -1, m.mmHeard ?? -1), known: own != null || m.mmHeard != null });
 }
 // Bytes einer eigenen Nachricht auf Funk (MeshCore): Kopf + Weglänge + verschlüsselter Text (auf 16 Byte aufgerundet)
@@ -1623,58 +1608,9 @@ function routeOf(m) {
   return null;
 }
 
-function heardFor(id) {
-  const map = state.heard.get(id);
-  if (!map) return [];
-  return [...map.values()].sort((a, b) => a.hops - b.hops || (b.snr ?? -99) - (a.snr ?? -99));
-}
+const heardFor = (id) => state.chHeard.get(id) || [];
 
 const ownChannelMsgs = () => [...state.msgs.values()].map((e) => e.msg).filter((m) => m.mine && !m.dm && m.channel != null && m.channel >= 0);
-
-function processPackets(list, own) {
-  const touched = new Set();
-  for (const p of list) {
-    if (p.id != null) {
-      if (state.seenPackets.has(p.id)) continue;
-      state.seenPackets.add(p.id);
-    }
-    const t = toMs(p.timestamp);
-    if (t && t > state.lastPacketTs && t < Date.now() + 60000) state.lastPacketTs = t;
-    if ((p.payload_type_name !== 'GRP_TXT' && p.payload_type !== 5) || !t) continue;
-    const path = Array.isArray(p.path_hops) ? p.path_hops.map((x) => str(x).toLowerCase()).filter(Boolean) : [];
-    const key = payloadKey(p);
-    let match = key ? own.find((m) => m.id === state.echoByKey.get(key)) : null;
-    if (match && (t < match.ts - 2000 || t > match.ts + ECHO_MAX_AGE_MS)) continue;
-    if (!match) {
-      // Noch kein Fingerabdruck: einmalig über Text und Zeit finden. Nachrichten, die schon einen haben,
-      // nehmen keine Pakete mit anderen Bytes mehr an (z. B. jemand anderes schreibt gleichzeitig dasselbe).
-      if (!p.plaintext) continue;
-      const plain = str(p.plaintext);
-      match = own
-        .filter((m) => ownText(plain, m) && inEchoWindow(t, m) && !(key && state.echoKey.has(m.id)))
-        .sort((a, b) => a.ts - b.ts)[0];
-      if (!match) continue;
-      if (key && !state.echoByKey.has(key)) { state.echoKey.set(match.id, key); state.echoByKey.set(key, match.id); }
-    }
-    if (!path.length) continue; // direkt (0 Hops, z. B. die eigene Aussendung) = kein Repeater
-    let map = state.heard.get(match.id);
-    if (!map) state.heard.set(match.id, (map = new Map()));
-    path.forEach((h, i) => {
-      const e = map.get(h) || { hash: h, name: null, snr: null, hops: i + 1, count: 0 };
-      e.name = e.name || nameForHash(h);
-      e.hops = Math.min(e.hops, i + 1);
-      if (i === path.length - 1 && p.snr != null) e.snr = e.snr == null ? Number(p.snr) : Math.max(e.snr, Number(p.snr));
-      e.count++;
-      map.set(h, e);
-    });
-    touched.add(match.id);
-  }
-  if (state.seenPackets.size > 30000) {
-    let n = state.seenPackets.size - 20000;
-    for (const id of state.seenPackets) { if (n-- <= 0) break; state.seenPackets.delete(id); }
-  }
-  return touched;
-}
 
 async function fetchPackets(since, maxPages) {
   const all = [];
@@ -1686,40 +1622,6 @@ async function fetchPackets(since, maxPages) {
     if (arr.length < 1000 || (j.total != null && offset >= j.total)) break;
   }
   return all;
-}
-
-async function pollEchoes(full) {
-  if (state.source?.protocol !== 'meshcore') return;
-  const own = ownChannelMsgs();
-  if (!own.length) return;
-  const now = Date.now();
-  let touched = new Set();
-  // Nachträglich: eigene Nachrichten der letzten 6 Std., die noch nicht geprüft wurden (z. B. nach Neustart)
-  if (full) {
-    const todo = own.filter((m) => !state.backfilled.has(m.id) && m.ts > now - 6 * 3600000);
-    if (todo.length) {
-      const since = Math.min(...todo.map((m) => m.ts)) - 3000;
-      touched = processPackets(await fetchPackets(since, 10), own);
-      for (const m of todo) state.backfilled.add(m.id);
-    }
-  }
-  // Laufend: nur solange ein Echo-Fenster offen ist (nach dem Senden und nach jedem Resend)
-  const open = (m) => echoStarts(m).filter((w) => w > now - ECHO_WINDOW_MS - 10000);
-  const fresh = own.filter((m) => open(m).length);
-  if (fresh.length) {
-    const since = Math.max(state.lastPacketTs - 5000, Math.min(...fresh.flatMap(open)) - 3000);
-    for (const id of processPackets(await fetchPackets(since, 3), own)) touched.add(id);
-    for (const m of fresh) state.backfilled.add(m.id);
-  }
-  const changed = [];
-  for (const id of touched) {
-    const e = state.msgs.get(id);
-    if (!e) continue;
-    e.msg.heard = heardFor(id);
-    e.sig = JSON.stringify(e.msg);
-    changed.push(e.msg);
-  }
-  if (changed.length) broadcast('messages', changed);
 }
 
 // MeshCore: empfangene DMs tragen nur ein Schlüssel-Präfix (mc:<12 Hex>), gesendete den vollen Schlüssel.
@@ -1911,6 +1813,8 @@ const pendingDms = () => {
 
 // Eigene DM jünger als 2 Min.: "gehört von" kann noch nachkommen, auch wenn das ACK schon da ist
 const recentOwnDms = () => [...state.msgs.values()].some((e) => e.msg.mine && e.msg.dm && e.msg.ts > Date.now() - 2 * ECHO_WINDOW_MS);
+// Eigene Kanalnachricht, deren Echo-Fenster (nach Senden oder Resend) noch offen ist
+const echoOpen = () => [...state.msgs.values()].some((e) => e.msg.mine && !e.msg.dm && Math.max(...echoStarts(e.msg)) > Date.now() - ECHO_WINDOW_MS);
 
 // Rückgabe: IDs, die in der Antwort standen (damit der Aufrufer sieht, ob eine wartende DM fehlte)
 async function fetchReactions(full) {
@@ -1926,11 +1830,12 @@ async function fetchReactions(full) {
     state.scopes.set(str(r.id), { name, code: Number.isFinite(code) ? code : null });
     // Eigene DM: welche Repeater sie hörbar weitergesendet haben (MeshMonitor sammelt das selbst)
     if (Array.isArray(r.heardBy) && r.heardBy.length && (r.channel === -1 || r.toPublicKey || r.isDm || state.msgs.get(str(r.id))?.msg.dm)) {
-      const list = r.heardBy.slice(0, 32).map((h) => {
-        const hash = str(h?.hash).toLowerCase().slice(0, 16);
-        return hash ? { hash, name: str(h.name) || nameForHash(hash) || null, snr: Number.isFinite(Number(h.snr)) && h.snr != null ? Number(h.snr) : null, hops: Number.isFinite(Number(h.hops)) && h.hops != null ? Number(h.hops) + 1 : null } : null;
-      }).filter(Boolean).sort((a, b) => (a.hops ?? 99) - (b.hops ?? 99) || (b.snr ?? -99) - (a.snr ?? -99));
+      const list = heardList(r.heardBy);
       if (JSON.stringify(list) !== JSON.stringify(state.dmHeard.get(str(r.id)) || [])) { state.dmHeard.set(str(r.id), list); state.dmHeardDirty.add(str(r.id)); }
+    } else if (Array.isArray(r.heardBy) && r.heardBy.length) {
+      // Eigene Kanalnachricht: von welchen Repeatern hörbar weitergesendet (MeshMonitor ordnet selbst zu)
+      const list = heardList(r.heardBy);
+      if (JSON.stringify(list) !== JSON.stringify(state.chHeard.get(str(r.id)) || [])) { state.chHeard.set(str(r.id), list); state.chHeardDirty.add(str(r.id)); }
     }
     const ds = str(r.deliveryStatus).toLowerCase();
     if (ds === 'delivered' || ds === 'failed' || ds === 'sent') {
@@ -1984,11 +1889,11 @@ async function switchSource(id) {
   state.activeSourceId = id;
   Object.assign(state, {
     source: null, me: cfg.myNodeId, nodes: [], channels: [], lastMeta: 0, lastFull: 0, newest: 0, nodesSig: '',
-    lastPacketTs: 0, relays: [], pushReady: false,
+    relays: [], pushReady: false,
   });
   state.myNames = new Set(cfg.myName ? [cfg.myName] : []);
   live.buf = []; live.seen.clear(); live.since = Date.now() - 5000; // Live-Pakete der alten Quelle nicht weiter zeigen
-  for (const c of [state.msgs, state.heard, state.seenPackets, state.backfilled, state.otherNames, state.pkIndex, state.reactions, state.scopes, state.delivery, state.dmHeard, state.dmRoute, state.echoKey, state.echoByKey, state.resendAt, state.read]) c.clear();
+  for (const c of [state.msgs, state.chHeard, state.chHeardDirty, state.otherNames, state.pkIndex, state.reactions, state.scopes, state.delivery, state.dmHeard, state.dmRoute, state.dmEcho, state.resendAt, state.read]) c.clear();
   await tick();
   broadcast('reset', { source: state.source });
   return state.source;
@@ -2005,7 +1910,6 @@ async function tick() {
     const full = !state.newest || Date.now() - state.lastFull > 300000;
     await pollMessages();
     if (full) { state.pushReady = true; catchUp = false; }
-    await pollEchoes(full).catch((e) => console.error('[echo]', e.status || '', e.message));
     setStatus(true, null);
   } catch (e) {
     console.error('[poll]', e.status || '', e.message);
@@ -2898,7 +2802,6 @@ if (process.argv.includes('--check')) {
       const caps = msgCaps();
       console.log(`  ${state.mmVersion ? '✔' : '⚠'} ${C('cli.version', { v: state.mmVersion || C('common.unknown'), dm: caps.dm, ch: caps.channel })}`);
       if (state.source.protocol === 'meshcore') {
-        await pollEchoes(true).catch((e) => console.log(`  ⚠ ${C('cli.echoes', { msg: e.message })}`));
         const own = ownChannelMsgs().filter((m) => m.ts > Date.now() - 6 * 3600000);
         for (const m of own.slice(-3)) {
           const h = heardFor(m.id);

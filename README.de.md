@@ -247,8 +247,9 @@ Vor jeder Übertragung prüft das Skript die Syntax aller Dateien. Dabei geht ni
   sich nicht zurücknehmen (bei MeshCore muss „Reaktionen senden“ in MeshMonitor für die Quelle erlaubt sein).
 - **Das Antennen-Symbol mit Zahl** unter eigenen Kanalnachrichten zeigt, wie viele Repeater sie hörbar weitergesendet haben. Antippen zeigt sie
   mit Position im Weg und SNR. Einen SNR-Wert gibt es nur für die Station, die dein Gerät direkt gehört hat. Die übrigen
-  stehen nur im Weg. Zugeordnet wird über die verschlüsselten Bytes des Pakets, die bei jeder Kopie gleich sind. So zählen
-  auch Echos nach einem Resend, und jemand, der zur selben Zeit denselben Text schreibt, wird nicht mitgezählt.
+  stehen nur im Weg. Die Liste kommt direkt von MeshMonitor (`heardBy`): Es entschlüsselt jede gehörte Kopie und
+  vergleicht Name und Text. So zählen auch Echos nach einem Resend, und jemand, der zur selben Zeit denselben Text
+  schreibt, wird nicht mitgezählt.
 - **Eigene DM:** Das Antennen-Symbol erscheint, sobald MeshMonitor Repeater-Echos gehört hat. MeshLink sucht die gehörten
   Kopien im Paket-Log und trennt nach **Flood** und **festem Weg**: Auf einem festen Weg streicht sich jeder Repeater vor
   dem Weitersenden selbst aus dem Weg, die gehörte Kopie nennt dann nur noch den Rest. MeshLink zeigt deshalb den

@@ -168,7 +168,6 @@
   "cli.me": "Own node: {id}",
   "cli.noMe": "Own node not detected – set MY_NODE_ID in .env if needed",
   "cli.version": "MeshMonitor version: {v} → max. {dm} bytes per DM, {ch} per channel message",
-  "cli.echoes": "Repeater echoes: {msg}",
   "cli.heard": {
     "one": "{n} repeater",
     "other": "{n} repeaters"
