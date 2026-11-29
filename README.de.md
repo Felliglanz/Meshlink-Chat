@@ -61,7 +61,8 @@ Repeater, über den der Knoten meist hereinkommt. Keine KI und kein Dienst von a
 Stichwörter einer festen Liste von Antworten zu und rechnet sie aus den vorhandenen Daten.
 
 🔔 **Push.** Bei DMs, Erwähnungen und Reaktionen auf deine Nachrichten; pro Chat einstellbar. Dazu gibt es einen
-**Repeater-Wächter**, der meldet, wenn ein Favoriten-Repeater verstummt oder sein Akku schwächelt.
+**Repeater-Wächter**, der meldet, wenn ein Favoriten-Repeater verstummt, sein Akku schwächelt, er zu viel sendet
+oder das Rauschen bei ihm steigt.
 
 🌍 **Deutsch und Englisch.** Die App folgt der Sprache des Browsers und lässt sich pro Gerät umstellen
 (☰ → Einstellungen → Sprache). Push-Nachrichten kommen in der Sprache des jeweiligen Geräts. Weitere Sprachen
@@ -329,8 +330,10 @@ Vor jeder Übertragung prüft das Skript die Syntax aller Dateien. Dabei geht ni
   je Tag der letzten 7 Tage. Die Zahlen kommen aus den eigenen Zählern des Repeaters (Differenz zweier Status-Werte),
   nichts wird geschätzt. Nach einem Neustart des Repeaters steht „≥“ (Mindestwert), fällt eine Tagesgrenze in eine
   Messlücke über 3 Std., bleibt der Tag leer. Voraussetzung: MeshMonitor fragt den Status des Repeaters regelmäßig ab.
-- **Repeater-Wächter** (Einstellungen): Push, wenn ein Favorit 1–24 Std. still ist oder sein Akku unter 3,5/3,6/3,7 V
-  fällt, und eine Entwarnung, wenn es wieder passt.
+- **Repeater-Wächter** (Einstellungen): Push, wenn ein Favorit 1–24 Std. still ist, sein Akku unter 3,5/3,6/3,7 V
+  fällt, er in den letzten 2 Std. mehr als 8/10/15 % der Zeit gesendet hat oder sein Rauschpegel über −105/−100/−95 dBm
+  steigt (ein Störer in der Nähe?), und eine Entwarnung, wenn es wieder passt. Sendezeit und Rauschen gibt es nur,
+  wenn MeshMonitor den Status des Repeaters regelmäßig abholt.
 - **Statistik:** Heute, Gestern oder 7 Tage, bei jedem Öffnen frisch berechnet. Paketzahlen reichen nur so weit wie das
   Paket-Log von MeshMonitor (Standard 24 h / 1000 Pakete). **⤓ PDF** öffnet den Druckdialog mit A4-Layout.
   - **Funk-Auslastung:** aus allen gehörten Paketen und den Funkeinstellungen deines Geräts (SF, Bandbreite, CR) berechnet,

@@ -61,7 +61,8 @@ repeater the node mostly comes in through. No AI and no outside service: the app
 of answers by keywords and works them out from the data it already has.
 
 🔔 **Push.** For DMs, mentions and reactions to your messages; adjustable per chat. Plus a **repeater watch** that
-tells you when a favourite repeater goes silent or its battery runs low.
+tells you when a favourite repeater goes silent, its battery runs low, it transmits too much or the noise at its
+site rises.
 
 🌍 **English and German.** The app follows the browser language and can be switched per device
 (☰ → Settings → Language). Push notifications arrive in each device's language. More languages are a single file,
@@ -329,8 +330,10 @@ if something is broken.
   the last 7 days. The numbers come from the repeater's own counters (difference between two status values); nothing
   is estimated. After a restart of the repeater a "≥" (minimum) is shown; if a day boundary falls into a measurement
   gap of over 3 h, that day stays empty. Requirement: MeshMonitor requests the repeater's status regularly.
-- **Repeater watch** (Settings): push when a favourite has been silent for 1–24 h or its battery drops below
-  3.5/3.6/3.7 V, and an all-clear when it's fine again.
+- **Repeater watch** (Settings): push when a favourite has been silent for 1–24 h, its battery drops below
+  3.5/3.6/3.7 V, it transmitted more than 8/10/15 % of the time in the last 2 h or its noise floor rises above
+  −105/−100/−95 dBm (an interferer nearby?), and an all-clear when it's fine again. Airtime and noise only work if
+  MeshMonitor fetches the repeater's status regularly.
 - **Statistics:** today, yesterday or 7 days, calculated fresh each time you open it. Packet numbers only go back
   as far as MeshMonitor's packet log (default 24 h / 1000 packets). **⤓ PDF** opens the print dialog with an A4
   layout.

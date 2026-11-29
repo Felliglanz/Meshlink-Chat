@@ -14,12 +14,13 @@ const path = require('node:path');
 const MAX_SUBS = 10;
 const MAX_PREFS = 100;
 // Chat-Einstellungen eines Geräts: { "<Quelle>|<Chat>": "all" | "mute" } – alles andere wird verworfen
-// Repeater-Wächter: { on, hours (1–72), volts (2,5–4,5 V oder null = Akku nicht prüfen) }
+// Repeater-Wächter: { on, hours (1–72), volts (2,5–4,5 V), duty (Sendezeit in %, 1–50), noise (Rauschpegel in dBm,
+// −130…−60) } – jeweils null = nicht prüfen
 function cleanWatch(w) {
-  if (!w || typeof w !== 'object') return { on: false, hours: 6, volts: null };
+  if (!w || typeof w !== 'object') return { on: false, hours: 6, volts: null, duty: null, noise: null };
   const hours = Math.min(72, Math.max(1, Math.round(Number(w.hours) || 6)));
-  const v = Number(w.volts);
-  return { on: w.on === true, hours, volts: Number.isFinite(v) && v >= 2.5 && v <= 4.5 ? Math.round(v * 100) / 100 : null };
+  const num = (x, lo, hi) => { const n = Number(x); return x != null && x !== '' && Number.isFinite(n) && n >= lo && n <= hi ? Math.round(n * 100) / 100 : null; };
+  return { on: w.on === true, hours, volts: num(w.volts, 2.5, 4.5), duty: num(w.duty, 1, 50), noise: num(w.noise, -130, -60) };
 }
 function cleanPrefs(p) {
   const out = {};

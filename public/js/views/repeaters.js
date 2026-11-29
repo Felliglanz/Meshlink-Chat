@@ -12,9 +12,11 @@ import { trafficNum } from './node.js';
 import { subscribePush } from '../push.js';
 
 // ------------------------------------------------------------------ Repeater-Wächter (pro Gerät, über Push)
-S.watch = load('watch', { on: false, hours: 6, volts: null });
+S.watch = { duty: null, noise: null, ...load('watch', { on: false, hours: 6, volts: null }) };
 const WATCH_HOURS = [1, 3, 6, 12, 24];
 const WATCH_VOLTS = [null, 3.5, 3.6, 3.7];
+const WATCH_DUTY = [null, 8, 10, 15]; // Sendezeit in % (EU: höchstens 10 %)
+const WATCH_NOISE = [null, -105, -100, -95]; // Rauschpegel in dBm (lauter = höher)
 export function openWatch() {
   const w = S.watch;
   const favs = [...S.nodes.values()].filter((n) => n.fav && (n.type === 2 || n.type === 3));
@@ -26,14 +28,18 @@ export function openWatch() {
     <button class="sheet-btn ${w.on ? 'primary' : 'outline'}" data-w="toggle">${w.on ? T('watch.isOn') : T('watch.enable')}</button>
     <div class="watch-row"><small>${T('watch.silentFor')}</small><div class="node-actions">${pills(WATCH_HOURS, w.hours, 'wh', (v) => T('watch.hours', { n: v }))}</div></div>
     <div class="watch-row"><small>${T('watch.batteryBelow')}</small><div class="node-actions">${pills(WATCH_VOLTS, w.volts, 'wv', (v) => (v ? `${nf(v, 1)} V` : T('common.off')))}</div></div>
-    <div class="hint">${favs.length ? T('watch.watching', { list: favs.map((n) => esc(n.long || n.short)).join(', ') }) : T('watch.noFavs')} ${T('watch.batNote')}${pushOn ? '' : ` ${T('watch.pushOff')}`}</div>
+    <div class="watch-row"><small>${T('watch.dutyAbove')}</small><div class="node-actions">${pills(WATCH_DUTY, w.duty, 'wd', (v) => (v ? `${nf(v)} %` : T('common.off')))}</div></div>
+    <div class="watch-row"><small>${T('watch.noiseAbove')}</small><div class="node-actions">${pills(WATCH_NOISE, w.noise, 'wn', (v) => (v ? `${nf(v)} dBm` : T('common.off')))}</div></div>
+    <div class="hint">${favs.length ? T('watch.watching', { list: favs.map((n) => esc(n.long || n.short)).join(', ') }) : T('watch.noFavs')} ${T('watch.batNote')} ${T('watch.dutyNote')}${pushOn ? '' : ` ${T('watch.pushOff')}`}</div>
     <button class="sheet-btn cancel" data-close>${T('common.done')}</button>`, (e) => {
-    const b = e.target.closest('[data-w], [data-wh], [data-wv]');
+    const b = e.target.closest('[data-w], [data-wh], [data-wv], [data-wd], [data-wn]');
     if (!b) return;
     const nw = { ...S.watch };
     if (b.dataset.w === 'toggle') nw.on = !nw.on;
     if (b.dataset.wh) nw.hours = Number(b.dataset.wh);
     if ('wv' in b.dataset) nw.volts = b.dataset.wv ? Number(b.dataset.wv) : null;
+    if ('wd' in b.dataset) nw.duty = b.dataset.wd ? Number(b.dataset.wd) : null;
+    if ('wn' in b.dataset) nw.noise = b.dataset.wn ? Number(b.dataset.wn) : null;
     S.watch = nw; save('watch', nw);
     if (S.pushEndpoint) subscribePush().catch(() => toast(T('watch.notSaved')));
     if (b.dataset.w === 'toggle' && nw.on && !S.pushEndpoint) toast(T('watch.needsPush'));
