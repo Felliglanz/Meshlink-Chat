@@ -533,7 +533,9 @@ async function pollMessages() {
     const sorted = [...state.msgs.values()].sort((a, b) => a.msg.ts - b.msg.ts);
     for (const e of sorted.slice(0, state.msgs.size - cfg.historyLimit * 2)) state.msgs.delete(e.msg.id);
   }
-  for (const id of state.chHeard.keys()) if (!state.msgs.has(id)) state.chHeard.delete(id);
+  // Erst bei vielen Einträgen aufräumen: MeshMonitor liefert heardBy auch für ältere Nachrichten, die nicht (mehr) im
+  // Verlauf sind – sofort gelöscht, kämen sie bei jedem Abruf "neu" wieder (Protokoll im Sekundentakt)
+  if (state.chHeard.size > 500) for (const id of state.chHeard.keys()) if (!state.msgs.has(id)) state.chHeard.delete(id);
   for (const id of state.resendAt.keys()) if (!state.msgs.has(id)) state.resendAt.delete(id);
   if (state.dmHeard.size > 500) for (const id of state.dmHeard.keys()) if (!state.msgs.has(id)) state.dmHeard.delete(id);
   if (state.dmEcho.size > 500) for (const id of state.dmEcho.keys()) if (!state.msgs.has(id)) state.dmEcho.delete(id);
