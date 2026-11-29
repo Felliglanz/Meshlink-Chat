@@ -540,6 +540,16 @@ mark { background: color-mix(in srgb, var(--accent) 30%, transparent); color: in
 .mgr-keyval small { color: var(--muted); width: 48px; flex-shrink: 0; }
 .mgr-keyval code { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 13px; background: var(--quote); padding: 6px 8px; border-radius: 8px; user-select: all; }
 
+/* Protokoll */
+.log-status b { font-size: 13.5px; font-weight: 600; }
+.log-lines { padding: 8px 10px; }
+.log-line { display: grid; grid-template-columns: auto 1fr; gap: 8px; padding: 4px 2px; border-bottom: 1px solid var(--line); font-family: ui-monospace, monospace; font-size: 12px; line-height: 1.45; }
+.log-line:last-child { border-bottom: 0; }
+.log-line time { color: var(--muted); white-space: nowrap; }
+.log-line span { overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; }
+.log-line.warn span { color: #b7791f; }
+.log-line.error span { color: var(--danger); }
+
 /* Server-Einstellungen */
 .set-row { display: grid; gap: 4px; padding: 8px 0; border-top: 1px solid var(--line); }
 .card-head + .set-row { border-top: 0; }

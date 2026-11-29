@@ -122,3 +122,18 @@ test('Server: Einstellungen aus der App', async (t) => {
     assert.strictEqual((await call('/api/settings', cookieOf(r))).status, 200);
   });
 });
+
+test('Server: Protokoll ist lesbar, aber ohne Geheimnisse', async (t) => {
+  const s = await start({ MM_TOKEN: 'mm_v1_geheim_123456' });
+  t.after(() => s.proc.kill());
+  await new Promise((r) => setTimeout(r, 1500)); // ein paar Abruf-Fehler (MeshMonitor gibt es hier nicht) landen im Protokoll
+  const r = await login(s, 'richtig-1234');
+  const cookie = (r.headers.get('set-cookie') || '').split(';')[0];
+  assert.strictEqual((await fetch(s.url('/api/log'))).status, 401, 'nur mit Anmeldung');
+  const j = await (await fetch(s.url('/api/log'), { headers: { Cookie: cookie } })).json();
+  assert.ok(Array.isArray(j.lines) && j.lines.length > 0);
+  assert.strictEqual(j.status.version.split('.').length, 3);
+  const all = JSON.stringify(j);
+  assert.ok(!all.includes('geheim_123456'), 'Token geschwärzt');
+  assert.ok(!all.includes('richtig-1234'), 'Passwort nie im Protokoll');
+});

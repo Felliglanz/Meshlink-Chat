@@ -293,7 +293,8 @@ if (process.env.MOCK_PROTO === 'meshcore') {
       const cap = q.toNodeId ? 160 : 160 - Buffer.byteLength('Mesh@Home🤖') - 2;
       if (Buffer.byteLength(q.text) > cap) return J(413, { success: false, error: { code: 'PAYLOAD_TOO_LARGE', message: `Message exceeds the MeshCore maximum of ${cap} bytes; MeshCore messages are not split` } });
       const t = Date.now();
-      messages.unshift({ protocol: 'meshcore', id: `sent-${t}-z`, fromNodeId: `mc:${MEPK}`, fromPublicKey: MEPK, fromName: 'Mesh@Home🤖', toNodeId: q.toNodeId || '!ffffffff', text: q.text, channel: q.toNodeId ? -1 : q.channel, delivered: false, createdAt: t, timestamp: t, hopCount: null, scopeName: q.toNodeId ? null : (q.scope ?? 'de') || null, scopeCode: q.toNodeId ? null : (q.scope === '' ? 0 : 0x1111) });
+      // Wie MeshMonitor im MeshCore-Teil: eigene Kanalnachricht mit Empfänger "channel-<Nummer>", DM mit echtem Schlüssel
+      messages.unshift({ protocol: 'meshcore', id: `sent-${t}-z`, fromNodeId: `mc:${MEPK}`, fromPublicKey: MEPK, fromName: 'Mesh@Home🤖', toNodeId: q.toNodeId || '!ffffffff', toPublicKey: q.toNodeId ? String(q.toNodeId).replace(/^mc:/, '') : `channel-${q.channel}`, text: q.text, channel: q.toNodeId ? -1 : q.channel, delivered: false, createdAt: t, timestamp: t, hopCount: null, scopeName: q.toNodeId ? null : (q.scope ?? 'de') || null, scopeCode: q.toNodeId ? null : (q.scope === '' ? 0 : 0x1111) });
       // DM: ACK nach 4 s wie MeshMonitor im MeshCore-Teil (deliveryStatus); "#noack" = nach 8 s fehlgeschlagen
       if (q.toNodeId) {
         const mm = messages[0]; mm.deliveryStatus = 'sent';

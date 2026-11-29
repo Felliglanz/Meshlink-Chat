@@ -11,7 +11,7 @@ MeshLink Chat sits on top of your [MeshMonitor](https://github.com/Yeraze/meshmo
 chat app with a map, live packets, a packet analyzer and push notifications.
 Built for **MeshCore**. Meshtastic sources get the basics (chat, contacts, map).
 
-`v1.10.1` · English & Deutsch · no npm dependencies · no build step · MIT license
+`v1.10.2` · English & Deutsch · no npm dependencies · no build step · MIT license
 
 </div>
 
@@ -362,6 +362,9 @@ if something is broken.
   New private channels come with a random key filled in, shown afterwards for sharing. Deleting needs the name typed
   in, because MeshMonitor deletes all messages of the channel along with it. Plus the default scope and the list of
   known regions (“configuration write” permission). MeshMonitor doesn't allow changing Public on slot 0.
+- **Log** (☰ → Tools): the last 600 lines of the server console plus a short status overview, read only. **Copy**
+  takes everything as text, e.g. for a bug report. Keys, tokens and passwords are blacked out; the log only lives
+  in memory.
 - **Ask the app** (menu): suggestions show up while you type, small typos in names don't matter. If the app doesn't
   understand a question, it says so and suggests fitting ones. It never guesses. Name history, duplicate names and
   heavy senders come from the adverts in MeshMonitor's packet log and only go back as far as the log. Channel senders

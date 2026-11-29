@@ -55,10 +55,11 @@ export function openDrawer() {
       ${mc && !nav ? `<button class="drawer-item ${S.view === 'repeaters' ? 'active' : ''}" data-act="repeaters">${ICON.radio}<span>${T('drawer.repeaters')}</span></button>` : ''}
       <button class="drawer-item ${S.view === 'stats' ? 'active' : ''}" data-act="stats">${ICON.chart}<span>${T('stats.title')}</span></button>
       ${mc ? `<button class="drawer-item ${S.view === 'channels' ? 'active' : ''}" data-act="channels">${ICON.hash}<span>${T('mgr.title')}</span></button>` : ''}
-      ${drawerGroup('tools', T('drawer.tools'), S.view === 'packets', `
+      ${drawerGroup('tools', T('drawer.tools'), S.view === 'packets' || S.view === 'log', `
       ${mc ? `<button class="drawer-item ${S.view === 'packets' ? 'active' : ''}" data-act="packets">${ICON.pulse}<span>${T('drawer.packets')}</span></button>` : ''}
       ${mc ? `<button class="drawer-item" data-act="advert">${ICON.megaphone}<span>${T('advert.title')}</span></button>` : ''}
-      <button class="drawer-item" data-act="readall">${ICON.check}<span>${T('drawer.readAll')}</span></button>`)}
+      <button class="drawer-item" data-act="readall">${ICON.check}<span>${T('drawer.readAll')}</span></button>
+      <button class="drawer-item ${S.view === 'log' ? 'active' : ''}" data-act="log">${ICON.note}<span>${T('log.title')}</span></button>`)}
       ${sources.length > 1 ? drawerGroup('source', T('drawer.source'), false, sources.map((src) => `<button class="drawer-item ${src.id === S.source?.id ? 'active' : ''}" data-source="${esc(src.id)}">${ICON.radio}<span>${esc(src.name)}${src.primary ? ` <small>${T('drawer.primary')}</small>` : ''}</span>${src.id === S.source?.id ? `<i class="drawer-check">${ICON.check}</i>` : ''}</button>`).join(''), S.source?.name) : ''}
       ${drawerGroup('settings', T('drawer.settings'), false, `
       <button class="drawer-item" data-act="notify">${ICON.bell}<span>${T('drawer.push', { state: notifOn ? T('common.on') : T('common.off') })}</span></button>
@@ -107,6 +108,7 @@ export function openDrawer() {
     else if (act === 'ask') { if (S.view !== 'ask') go('ask'); }
     else if (act === 'channels') { if (S.view !== 'channels') go('channels'); }
     else if (act === 'settings') { if (S.view !== 'settings') go('settings'); }
+    else if (act === 'log') { if (S.view !== 'log') go('log'); }
     else if (act === 'stats') { if (S.view !== 'stats') go('stats'); }
     else if (act === 'repeaters') { if (S.view !== 'repeaters') go('repeaters'); }
     else if (act === 'packets') { if (S.view !== 'packets') go('packets'); }

@@ -11,7 +11,7 @@ MeshLink Chat setzt sich auf deinen [MeshMonitor](https://github.com/Yeraze/mesh
 Chat-App mit Karte, Live-Paketen, Paket-Analyzer und Push-Benachrichtigungen.
 Gebaut für **MeshCore**. Meshtastic-Quellen bekommen den Grundumfang (Chat, Kontakte, Karte).
 
-`v1.10.1` · Deutsch & English · keine npm-Abhängigkeiten · kein Build-Schritt · MIT-Lizenz
+`v1.10.2` · Deutsch & English · keine npm-Abhängigkeiten · kein Build-Schritt · MIT-Lizenz
 
 </div>
 
@@ -362,6 +362,9 @@ Vor jeder Übertragung prüft das Skript die Syntax aller Dateien. Dabei geht ni
   zum Teilen angezeigt. Löschen nur nach Eintippen des Namens, denn MeshMonitor löscht dabei alle Nachrichten des Kanals.
   Dazu der Standard-Scope und die Liste bekannter Regionen (Recht „Konfiguration schreiben“). Public auf Platz 0 lässt
   MeshMonitor nicht ändern.
+- **Protokoll** (☰ → Werkzeuge): die letzten 600 Zeilen der Server-Konsole und eine kurze Zustandsübersicht, nur
+  lesend. **Kopieren** nimmt alles als Text mit, z. B. für eine Fehlermeldung. Schlüssel, Tokens und Passwörter
+  sind geschwärzt; das Protokoll liegt nur im Speicher.
 - **Frag die App** (Menü): Vorschläge erscheinen schon beim Tippen, kleine Tippfehler in Namen sind egal. Versteht die
   App eine Frage nicht, sagt sie das und schlägt passende vor. Sie rät nie. Namensverlauf, Doppelgänger und Vielsender
   kommen aus den Adverts im Paket-Log von MeshMonitor und reichen nur so weit zurück wie das Log. Bei Kanal-Absendern

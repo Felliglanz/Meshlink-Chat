@@ -4,13 +4,38 @@
  * Keine npm-Abhängigkeiten. Spricht ausschließlich mit der REST-API von MeshMonitor:
  *   /api/v1/sources/{id}/…           Nodes, Kanäle, Nachrichten, Pakete, Telemetrie, Traceroute
  *   /api/sources/{id}/meshcore/…     MeshCore-Extras (Reaktionen, Scope, Resend, Advert, Kontakte, Rooms)
- * Gespeichert wird nichts außer den Push-Abos (max. 10, siehe push.js); alles andere liegt nur im Speicher.
+ * Gespeichert wird nichts außer den Push-Abos (max. 10, siehe push.js) und den Einstellungen aus der App
+ * (settings.js); alles andere liegt nur im Speicher.
  */
-const VERSION = '1.10.1';
+const VERSION = '1.10.2';
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const util = require('node:util');
+
+// ---------------------------------------------------------------- Protokoll (☰ → Werkzeuge → Protokoll)
+// Die letzten 600 Zeilen der Konsole nur im Speicher, damit man sie aus der App heraus lesen und weitergeben kann.
+// Geheimnisse werden vorher geschwärzt: API-Token, Bearer-Header, 16-Byte-Schlüssel (32 Hex), Passwörter in key=value.
+const LOG_MAX = 600;
+const logBuf = [];
+const BOOT_AT = Date.now();
+const redactLog = (t) => t
+  .replace(/mm_v\d+_[A-Za-z0-9_-]+/g, 'mm_***')
+  .replace(/(Bearer\s+)\S+/gi, '$1***')
+  .replace(/\b[0-9a-f]{32}\b/gi, '***')
+  .replace(/((?:password|passwd|secret|token|psk|key)\s*[=:]\s*)("?)[^\s",}]+/gi, '$1$2***');
+for (const level of ['log', 'warn', 'error']) {
+  const orig = console[level].bind(console);
+  console[level] = (...args) => {
+    orig(...args);
+    try {
+      const text = redactLog(util.format(...args)).slice(0, 800);
+      logBuf.push({ t: Date.now(), level: level === 'log' ? 'info' : level, text });
+      if (logBuf.length > LOG_MAX) logBuf.splice(0, logBuf.length - LOG_MAX);
+    } catch { /* Protokoll darf nie stören */ }
+  };
+}
 
 const cfg = {
   // BIND_ADDR/HOST_PORT aus der .env; HOST/PORT haben Vorrang (ältere Installationen)
@@ -1872,14 +1897,21 @@ async function fetchReactions(full) {
     const code = r.scopeCode == null ? null : Number(r.scopeCode);
     const name = str(r.scopeName).trim() || null;
     state.scopes.set(str(r.id), { name, code: Number.isFinite(code) ? code : null });
-    // Eigene DM: welche Repeater sie hörbar weitergesendet haben (MeshMonitor sammelt das selbst)
-    if (Array.isArray(r.heardBy) && r.heardBy.length && (r.channel === -1 || r.toPublicKey || r.isDm || state.msgs.get(str(r.id))?.msg.dm)) {
+    // Eigene Nachricht: welche Repeater sie hörbar weitergesendet haben (MeshMonitor ordnet selbst zu, heardBy).
+    // DM oder Kanal? Bekannte Nachricht: wie MeshLink sie kennt. Sonst: MeshMonitor schreibt bei eigenen
+    // Kanalnachrichten "channel-<Nummer>" als Empfänger (toPublicKey), bei DMs den echten Schlüssel (64 Hex).
+    if (Array.isArray(r.heardBy) && r.heardBy.length) {
+      const id = str(r.id);
+      const known = state.msgs.get(id)?.msg;
+      const to = str(r.toPublicKey).toLowerCase();
+      const dm = known ? known.dm : r.isDm === true || r.channel === -1 || /^[0-9a-f]{64}$/.test(to);
       const list = heardList(r.heardBy);
-      if (JSON.stringify(list) !== JSON.stringify(state.dmHeard.get(str(r.id)) || [])) { state.dmHeard.set(str(r.id), list); state.dmHeardDirty.add(str(r.id)); }
-    } else if (Array.isArray(r.heardBy) && r.heardBy.length) {
-      // Eigene Kanalnachricht: von welchen Repeatern hörbar weitergesendet (MeshMonitor ordnet selbst zu)
-      const list = heardList(r.heardBy);
-      if (JSON.stringify(list) !== JSON.stringify(state.chHeard.get(str(r.id)) || [])) { state.chHeard.set(str(r.id), list); state.chHeardDirty.add(str(r.id)); }
+      const store = dm ? state.dmHeard : state.chHeard;
+      if (JSON.stringify(list) !== JSON.stringify(store.get(id) || [])) {
+        store.set(id, list);
+        (dm ? state.dmHeardDirty : state.chHeardDirty).add(id);
+        console.log(`[echo] ${dm ? 'DM' : 'Kanal'} ${id.slice(0, 24)}: ${list.length} Repeater (${list.map((h) => `${h.name || '#' + h.hash}${h.snr != null ? ` ${h.snr}` : ''}`).join(', ')})`);
+      }
     }
     const ds = str(r.deliveryStatus).toLowerCase();
     if (ds === 'delivered' || ds === 'failed' || ds === 'sent') {
@@ -2877,6 +2909,19 @@ async function handleApi(req, res, url) {
       for (const [k, v] of state.visible) if (v < Date.now()) state.visible.delete(k);
     }
     return send(res, 200, { ok: true });
+  }
+
+  // ---- Protokoll zum Lesen (geschwärzt) mit kurzer Zustandsübersicht
+  if (p === '/api/log' && req.method === 'GET') {
+    return send(res, 200, {
+      status: {
+        version: VERSION, node: process.version, up: Date.now() - BOOT_AT, mmVersion: state.mmVersion || null, mmUrl: redactLog(cfg.mmUrl),
+        source: state.source ? `${state.source.name} (${state.source.protocol})` : null, connected: Boolean(state.connected), error: state.error ? redactLog(state.error) : null,
+        me: state.me || null, nodes: state.nodes.length, channels: state.channels.length, msgs: state.msgs.size, clients: clients.size,
+        echoesChannel: state.chHeard.size, echoesDm: state.dmHeard.size, push: push.count(), settingsPersistent: settings.persistent, remoteAdmin: cfg.remoteAdmin,
+      },
+      lines: logBuf.slice(-LOG_MAX),
+    });
   }
 
   // ---- Server-Einstellungen
