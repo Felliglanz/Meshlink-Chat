@@ -50,7 +50,8 @@ function match(tag) {
 }
 function pick(req) {
   const c = /(?:^|;\s*)ml_lang=([^;]+)/.exec(req?.headers?.cookie || '');
-  const own = c && match(decodeURIComponent(c[1]));
+  let own = null;
+  try { own = c && match(decodeURIComponent(c[1])); } catch { /* kaputtes Cookie: wie ohne Cookie */ }
   if (own) return own;
   const wanted = String(req?.headers?.['accept-language'] || '').split(',')
     .map((x) => { const [tag, q] = x.split(';q='); return { tag, q: q == null ? 1 : Number(q) || 0 }; })

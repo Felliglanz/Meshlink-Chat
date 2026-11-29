@@ -147,6 +147,9 @@ Bind-Adresse und dem Port. Es spricht Deutsch, wenn das System auf Deutsch steht
 1. **HTTPS davorschalten**: Tunnel oder Reverse-Proxy auf `http://<server>:8090`. Wenn er auf demselben Host läuft,
    kannst du bei der Installation `127.0.0.1` als Bind-Adresse wählen. Ein Zugangsschutz davor, z. B. Cloudflare
    Access, schadet nie.
+   > **Wichtig:** Mit `0.0.0.0` kommt jedes Gerät im LAN am Proxy und seiner Anmeldung vorbei direkt auf den Port,
+   > unverschlüsselt. Dann schützt nur noch das App-Passwort. Läuft der Proxy (z. B. `cloudflared`) auf demselben
+   > Host, nimm `BIND_ADDR=127.0.0.1`. Läuft er auf einem anderen Host, gib den Port per Firewall nur für diesen frei.
 2. **Auf dem Handy öffnen**, anmelden, *Zum Home-Bildschirm hinzufügen*.
 3. **Push einschalten**: ☰ → Einstellungen → Push-Benachrichtigungen.
 
@@ -187,6 +190,8 @@ Offene Apps laden sich nach einem Update von selbst neu. Wenn du nur die Konfigu
 | `POLL_MS`, `IDLE_POLL_MS` | `3000`, `15000` | Abfrage-Intervall in ms (App offen / keine App offen) |
 | `HISTORY_LIMIT` | `500` | so viele Nachrichten holt der Server je vollständigem Abruf (im Speicher höchstens das Dreifache) |
 | `PUSH_CONTACT` | Platzhalter | Kontakt für Push-Dienste (`mailto:…` oder `https://…`), nur nötig, wenn ein Dienst ihn verlangt |
+| `PUSH_HOSTS` | – | weitere erlaubte Push-Dienste (Komma-Liste, `*.domain` für Unterdomains); Google, Mozilla, Apple und Microsoft sind bekannt |
+| `TRUST_PROXY` | `1` | Header des Proxys davor glauben (echte IP, HTTPS); ohne Proxy auf `0`, sonst lassen sie sich fälschen |
 
 Nach jeder Änderung: `/opt/meshlink-chat/install.sh --update`.
 
@@ -424,6 +429,9 @@ Der Mock ist ein Fake-MeshMonitor mit erfundenen Nodes, Nachrichten und Live-Pak
 Weitere Schalter: `MOCK_NODES=300` (viele Nodes), `MOCK_LIVE=0` (ohne Live-Verkehr), `MOCK_MMVER=4.17.2`
 (ältere MeshMonitor-Version).
 
+Tests ohne Abhängigkeiten: `node --test test/`. Sie starten den Server ohne MeshMonitor und prüfen u. a. Login-Bremse,
+Sitzungen, Pfad-Tricks und kaputte Cookies.
+
 Texte gehören nie fest in den Code: In der App `T('bereich.name', { … })`, im Server ebenso über `i18n.translator()`.
 Neue Einträge in `de.json` und `en.json` ergänzen und mit `node scripts/check-i18n.js` prüfen
 (`scripts/deploy.sh` macht das vor jeder Übertragung).
@@ -441,6 +449,7 @@ Neue Einträge in `de.json` und `en.json` ergänzen und mit `node scripts/check-
 | `scripts/deploy.sh` | vom PC aus installieren, aktualisieren, prüfen |
 | `scripts/mock-meshmonitor.js` | Fake-MeshMonitor für die Entwicklung |
 | `scripts/check-i18n.js` | prüft die Sprachdateien gegen den Code |
+| `test/` | Tests (`node --test test/`) |
 | `scripts/make-icons.py` | erzeugt die PNG-Icons |
 
 ## Lizenz

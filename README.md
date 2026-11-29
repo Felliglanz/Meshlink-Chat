@@ -147,6 +147,9 @@ and the port. It speaks German if the system language is German, otherwise Engli
 1. **Put HTTPS in front**: tunnel or reverse proxy to `http://<server>:8090`. If it runs on the same host, you can
    choose `127.0.0.1` as the bind address during installation. Access protection in front, e.g. Cloudflare Access,
    never hurts.
+   > **Important:** with `0.0.0.0` every device in the LAN can bypass the proxy and its login and reach the port
+   > directly, unencrypted. Then only the app password protects it. If the proxy (e.g. `cloudflared`) runs on the
+   > same host, use `BIND_ADDR=127.0.0.1`. If it runs on another host, allow the port only for that host in your firewall.
 2. **Open it on your phone**, log in, *Add to Home Screen*.
 3. **Turn on push**: ☰ → Settings → Push notifications.
 
@@ -187,6 +190,8 @@ Open apps reload by themselves after an update. If you only want to change the c
 | `POLL_MS`, `IDLE_POLL_MS` | `3000`, `15000` | poll interval in ms (app open / no app open) |
 | `HISTORY_LIMIT` | `500` | messages the server fetches per full poll (at most three times that in memory) |
 | `PUSH_CONTACT` | placeholder | contact for push services (`mailto:…` or `https://…`), only needed if a service asks for it |
+| `PUSH_HOSTS` | – | more allowed push services (comma list, `*.domain` for subdomains); Google, Mozilla, Apple and Microsoft are known |
+| `TRUST_PROXY` | `1` | trust headers of the proxy in front (real IP, HTTPS); set `0` without a proxy, otherwise they can be faked |
 
 After every change: `/opt/meshlink-chat/install.sh --update`.
 
@@ -427,6 +432,9 @@ The mock is a fake MeshMonitor with made-up nodes, messages and live packets inc
 More switches: `MOCK_NODES=300` (many nodes), `MOCK_LIVE=0` (no live traffic), `MOCK_MMVER=4.17.2`
 (older MeshMonitor version).
 
+Tests without dependencies: `node --test test/`. They start the server without MeshMonitor and check, among other
+things, the login brake, sessions, path tricks and broken cookies.
+
 Texts never go straight into the code: in the app use `T('area.name', { … })`, on the server likewise via
 `i18n.translator()`. Add new entries to `en.json` and `de.json` and check with `node scripts/check-i18n.js`
 (`scripts/deploy.sh` does this before every upload).
@@ -444,6 +452,7 @@ Texts never go straight into the code: in the app use `T('area.name', { … })`,
 | `scripts/deploy.sh` | install, update, check from your PC |
 | `scripts/mock-meshmonitor.js` | fake MeshMonitor for development |
 | `scripts/check-i18n.js` | checks the language files against the code |
+| `test/` | tests (`node --test test/`) |
 | `scripts/make-icons.py` | generates the PNG icons |
 
 ## License

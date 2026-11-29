@@ -29,6 +29,8 @@ const cfg = {
   sessionDays: Number(process.env.SESSION_DAYS || 30),
   // Repeater-Verwaltung (Admin-Login, Befehle) über MeshMonitor: nur wenn ausdrücklich eingeschaltet
   remoteAdmin: /^(1|true|yes|ja|on)$/i.test(process.env.REMOTE_ADMIN || ''),
+  // Header eines vorgeschalteten Proxys (echte IP, HTTPS) übernehmen; Standard an, damit sich nichts ändert
+  trustProxy: !/^(0|false|no|nein|off)$/i.test(process.env.TRUST_PROXY || ''),
 };
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -38,6 +40,7 @@ const push = createPush({
   secret: cfg.secret,
   contact: process.env.PUSH_CONTACT || 'mailto:meshlink-chat@example.invalid',
   stateDir: process.env.STATE_DIRECTORY || null, // von systemd (StateDirectory=meshlink-chat)
+  hosts: process.env.PUSH_HOSTS || '',
 });
 const BROADCAST = new Set(['!ffffffff', 'ffffffff', '4294967295', '^all', 'broadcast', 'all']);
 
@@ -2045,8 +2048,9 @@ function checkPassword(pw) {
   const b = crypto.createHash('sha256').update(cfg.password).digest();
   return crypto.timingSafeEqual(a, b);
 }
-const isHttps = (req) => req.headers['x-forwarded-proto'] === 'https' || /https/.test(req.headers['cf-visitor'] || '');
-const clientIp = (req) => req.headers['cf-connecting-ip'] || req.socket.remoteAddress || '?';
+// Proxy-Header (Cloudflare, Reverse-Proxy) nur glauben, wenn TRUST_PROXY nicht 0 ist – ohne Proxy davor könnte sie jeder fälschen
+const isHttps = (req) => cfg.trustProxy && (req.headers['x-forwarded-proto'] === 'https' || /https/.test(req.headers['cf-visitor'] || ''));
+const clientIp = (req) => (cfg.trustProxy && req.headers['cf-connecting-ip']) || req.socket.remoteAddress || '?';
 
 // Login-Bremse: 8 Fehlversuche je Adresse, zusätzlich 40 insgesamt (die Adresse im Header ließe sich fälschen)
 const attempts = new Map(); // ip -> {count, until}
@@ -2116,37 +2120,44 @@ function serveStatic(req, res, url) {
   const file = path.normalize(path.join(PUBLIC_DIR, rel));
   if (!file.startsWith(PUBLIC_DIR + path.sep)) return send(res, 403, { error: 'forbidden' });
   fs.readFile(file, (err, data) => {
-    if (err) return send(res, 404, { error: 'not found' });
-    const ext = path.extname(file);
-    if (rel === '/index.html') {
-      // App-Dateien mit Version verlinken -> Browser lädt nach jedem Deploy garantiert neu.
-      // Dazu die Sprache: Wörterbuch als JSON-Block (kein Skript, wird nicht ausgeführt), "<" maskiert.
-      const lang = i18n.clientData(i18n.pick(req));
-      data = Buffer.from(data.toString('utf8')
-        .replace('<html lang="de">', `<html lang="${lang.lang}">`)
-        .replace('<script type="application/json" id="i18n">{}</script>', () => `<script type="application/json" id="i18n">${JSON.stringify(lang).replace(/</g, '\\u003c')}</script>`)
-        .replace('src="/js/main.js"', `src="/js/main.js?v=${APP_VERSION}"`)
-        .replace('src="/js/theme.js"', `src="/js/theme.js?v=${APP_VERSION}"`)
-        .replace('href="/style.css"', `href="/style.css?v=${APP_VERSION}"`));
-    } else if (ext === '.js' && rel.startsWith('/js/')) {
-      // Module untereinander mit derselben Version verlinken: nach einem Deploy lädt der Browser alle neu,
-      // nie alte und neue gemischt (Module mit anderer URL wären sonst doppelt geladen)
-      data = Buffer.from(data.toString('utf8').replace(/^(import\s+(?:[^'"\n]*?\sfrom\s+)?)'(\.{1,2}\/[^'?\n]+\.js)';$/gm, (all, pre, spec) => `${pre}'${spec}?v=${APP_VERSION}';`));
-    } else if (rel === '/manifest.webmanifest') {
-      // Beschreibung und Sprache der installierten App in der Sprache des Geräts
-      const T = i18n.translator(i18n.pick(req));
-      try { data = Buffer.from(JSON.stringify({ ...JSON.parse(data.toString('utf8')), description: T('app.description'), lang: T.lang }, null, 2)); } catch { /* Datei wie sie ist */ }
+    try { serveFile(req, res, url, rel, file, err, data); } catch (e) {
+      // Ein Fehler hier darf nie den ganzen Server beenden
+      console.error('[static]', rel, e.message);
+      if (!res.headersSent) send(res, 500, { error: 'internal error' }); else res.end();
     }
-    // Versionierte Dateien dürfen lange gecacht werden, alles andere wird jedes Mal geprüft
-    const versioned = url.searchParams.get('v') === APP_VERSION;
-    res.writeHead(200, {
-      'Content-Type': MIME[ext] || 'application/octet-stream',
-      'Cache-Control': versioned ? 'public, max-age=31536000, immutable' : ext === '.png' || ext === '.svg' || ext === '.woff2' ? 'public, max-age=86400' : 'no-cache',
-      ...(rel === '/index.html' || rel === '/manifest.webmanifest' ? { Vary: 'Cookie, Accept-Language' } : {}),
-      ...SEC_HEADERS,
-    });
-    res.end(data);
   });
+}
+function serveFile(req, res, url, rel, file, err, data) {
+  if (err) return send(res, 404, { error: 'not found' });
+  const ext = path.extname(file);
+  if (rel === '/index.html') {
+    // App-Dateien mit Version verlinken -> Browser lädt nach jedem Deploy garantiert neu.
+    // Dazu die Sprache: Wörterbuch als JSON-Block (kein Skript, wird nicht ausgeführt), "<" maskiert.
+    const lang = i18n.clientData(i18n.pick(req));
+    data = Buffer.from(data.toString('utf8')
+      .replace('<html lang="de">', `<html lang="${lang.lang}">`)
+      .replace('<script type="application/json" id="i18n">{}</script>', () => `<script type="application/json" id="i18n">${JSON.stringify(lang).replace(/</g, '\\u003c')}</script>`)
+      .replace('src="/js/main.js"', `src="/js/main.js?v=${APP_VERSION}"`)
+      .replace('src="/js/theme.js"', `src="/js/theme.js?v=${APP_VERSION}"`)
+      .replace('href="/style.css"', `href="/style.css?v=${APP_VERSION}"`));
+  } else if (ext === '.js' && rel.startsWith('/js/')) {
+    // Module untereinander mit derselben Version verlinken: nach einem Deploy lädt der Browser alle neu,
+    // nie alte und neue gemischt (Module mit anderer URL wären sonst doppelt geladen)
+    data = Buffer.from(data.toString('utf8').replace(/^(import\s+(?:[^'"\n]*?\sfrom\s+)?)'(\.{1,2}\/[^'?\n]+\.js)';$/gm, (all, pre, spec) => `${pre}'${spec}?v=${APP_VERSION}';`));
+  } else if (rel === '/manifest.webmanifest') {
+    // Beschreibung und Sprache der installierten App in der Sprache des Geräts
+    const T = i18n.translator(i18n.pick(req));
+    try { data = Buffer.from(JSON.stringify({ ...JSON.parse(data.toString('utf8')), description: T('app.description'), lang: T.lang }, null, 2)); } catch { /* Datei wie sie ist */ }
+  }
+  // Versionierte Dateien dürfen lange gecacht werden, alles andere wird jedes Mal geprüft
+  const versioned = url.searchParams.get('v') === APP_VERSION;
+  res.writeHead(200, {
+    'Content-Type': MIME[ext] || 'application/octet-stream',
+    'Cache-Control': versioned ? 'public, max-age=31536000, immutable' : ext === '.png' || ext === '.svg' || ext === '.woff2' ? 'public, max-age=86400' : 'no-cache',
+    ...(rel === '/index.html' || rel === '/manifest.webmanifest' ? { Vary: 'Cookie, Accept-Language' } : {}),
+    ...SEC_HEADERS,
+  });
+  res.end(data);
 }
 
 async function handleApi(req, res, url) {
@@ -2857,7 +2868,16 @@ async function probe() {
   out.mmVersion = state.mmVersion || null;
   out.caps = msgCaps();
   out.ownNames = [...state.myNames];
-  return out;
+  return redactSecrets(out);
+}
+// Diagnose ohne Geheimnisse: Kanalschlüssel, Passwörter, Tokens usw. (Name des Felds, ohne Groß/klein) -> "***"
+const SECRET_KEY = /^(psk|secret|key|privatekey|private_key|password|passwd|token|apikey|api_key|secretkey|secret_key)$/i;
+function redactSecrets(v, depth = 0) {
+  if (depth > 12 || v == null || typeof v !== 'object') return v;
+  if (Array.isArray(v)) return v.map((x) => redactSecrets(x, depth + 1));
+  const o = {};
+  for (const [k, x] of Object.entries(v)) o[k] = SECRET_KEY.test(k) && x != null && x !== '' && typeof x !== 'boolean' ? '***' : redactSecrets(x, depth + 1);
+  return o;
 }
 
 // ---------------------------------------------------------------- Start

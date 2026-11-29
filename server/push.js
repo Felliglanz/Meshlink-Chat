@@ -34,7 +34,22 @@ const cleanLang = (l) => (typeof l === 'string' && /^[a-z]{2,3}(?:-[a-z0-9]{2,8}
 const b64u = (buf) => Buffer.from(buf).toString('base64url');
 const unb64u = (s) => Buffer.from(String(s), 'base64url');
 
-function createPush({ secret, contact, stateDir, log = console }) {
+// Push-Dienste der Browser: Nur an diese Adressen schickt der Server Benachrichtigungen (sonst könnte ein Abo
+// ihn POST-Anfragen an beliebige Ziele schicken lassen, auch ins eigene Netz). Weitere per PUSH_HOSTS (Komma-Liste).
+const PUSH_HOSTS = ['fcm.googleapis.com', 'android.googleapis.com', 'updates.push.services.mozilla.com', '*.push.services.mozilla.com',
+  'web.push.apple.com', '*.push.apple.com', '*.notify.windows.com'];
+function pushHostAllowed(endpoint, extra = []) {
+  let u;
+  try { u = new URL(String(endpoint)); } catch { return false; }
+  if (u.protocol !== 'https:' || u.port || u.username || u.password) return false;
+  const h = u.hostname.toLowerCase();
+  return [...PUSH_HOSTS, ...extra].some((p) => (p.startsWith('*.') ? h.endsWith(p.slice(1)) && h.length > p.length - 1 : h === p));
+}
+const parseHosts = (s) => String(s || '').split(',').map((x) => x.trim().toLowerCase()).filter((x) => /^(\*\.)?[a-z0-9.-]+$/.test(x));
+
+function createPush({ secret, contact, stateDir, hosts = '', log = console }) {
+  const extraHosts = parseHosts(hosts);
+  const allowed = (endpoint) => pushHostAllowed(endpoint, extraHosts);
   // ---- VAPID-Schlüssel (P-256), stabil über Neustarts
   let priv;
   let ecdh;
@@ -53,7 +68,7 @@ function createPush({ secret, contact, stateDir, log = console }) {
   const file = stateDir ? path.join(stateDir, 'push.json') : null;
   let subs = [];
   if (file) {
-    try { subs = JSON.parse(fs.readFileSync(file, 'utf8')).filter((s) => s?.endpoint && s?.keys?.p256dh && s?.keys?.auth).slice(-MAX_SUBS).map((s) => ({ ...s, prefs: cleanPrefs(s.prefs), watch: cleanWatch(s.watch), lang: cleanLang(s.lang) })); } catch { subs = []; }
+    try { subs = JSON.parse(fs.readFileSync(file, 'utf8')).filter((s) => s?.endpoint && allowed(s.endpoint) && s?.keys?.p256dh && s?.keys?.auth).slice(-MAX_SUBS).map((s) => ({ ...s, prefs: cleanPrefs(s.prefs), watch: cleanWatch(s.watch), lang: cleanLang(s.lang) })); } catch { subs = []; }
   }
   function persist() {
     if (!file) return;
@@ -65,7 +80,7 @@ function createPush({ secret, contact, stateDir, log = console }) {
   }
   // prefs/watch/lang weggelassen = bisherige Einstellungen dieses Geräts behalten
   function add(sub, prefs, watch, lang) {
-    if (!sub?.endpoint || !/^https:\/\//.test(sub.endpoint) || !sub.keys?.p256dh || !sub.keys?.auth) throw new Error('invalid subscription');
+    if (!sub?.endpoint || !allowed(sub.endpoint) || !sub.keys?.p256dh || !sub.keys?.auth) throw new Error('invalid subscription');
     const old = subs.find((s) => s.endpoint === sub.endpoint);
     subs = subs.filter((s) => s.endpoint !== sub.endpoint);
     subs.push({ endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth }, added: old?.added || Date.now(), prefs: prefs === undefined ? old?.prefs || {} : cleanPrefs(prefs), watch: watch === undefined ? old?.watch || cleanWatch(null) : cleanWatch(watch), lang: cleanLang(lang) || old?.lang || null });
@@ -116,8 +131,10 @@ function createPush({ secret, contact, stateDir, log = console }) {
 
   async function sendOne(sub, data) {
     const body = encrypt(sub, Buffer.from(JSON.stringify(data)));
+    if (!allowed(sub.endpoint)) return { ok: false, status: 0 };
     const res = await fetch(sub.endpoint, {
       method: 'POST',
+      redirect: 'error', // keiner Weiterleitung folgen (sonst ginge es doch an ein anderes Ziel)
       headers: {
         Authorization: vapidHeader(sub.endpoint),
         'Content-Encoding': 'aes128gcm',
@@ -153,4 +170,4 @@ function createPush({ secret, contact, stateDir, log = console }) {
   };
 }
 
-module.exports = { createPush };
+module.exports = { createPush, pushHostAllowed };

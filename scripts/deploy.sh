@@ -35,6 +35,7 @@ precheck() {
   for f in $(find public/js -name '*.js'); do node --input-type=module --check < "$f" || { echo "$f"; exit 1; }; done
   node scripts/check-i18n.js >/dev/null || { node scripts/check-i18n.js; exit 1; }
   bash -n install.sh && bash -n uninstall.sh
+  node --test test/ >/dev/null 2>&1 || { node --test test/; exit 1; }
 }
 # Quelltext als tar auf die Standardausgabe schreiben
 pack() {
