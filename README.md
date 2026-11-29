@@ -201,6 +201,14 @@ Open apps reload by themselves after an update. If you only want to change the c
 
 After every change: `/opt/meshlink-chat/install.sh --update`.
 
+**Without a console:** under ☰ → Settings → **Server settings** the harmless values can be changed right in the app
+and apply immediately: poll interval, messages per poll, how long a device stays logged in, own name and node ID,
+source, `TRUST_PROXY` and more push services. Repeater admin can be switched off there, the app password changed and
+all other devices logged out. This is stored in the service's data folder (`settings.json`, password only as a hash)
+and takes precedence over the `.env`. MeshMonitor address, token, bind address, port and switching repeater admin on
+deliberately stay with the console: the address could be used to send the token to a foreign server, and bind
+address or port can lock you out.
+
 </details>
 
 `uninstall.sh` removes the service, `/opt/meshlink-chat` and the push subscriptions and checks at the end that

@@ -199,7 +199,7 @@ DynamicUser=yes
 WorkingDirectory=$DEST
 EnvironmentFile=$DEST/.env
 Environment=NODE_ENV=production
-# Einziger Schreibort: Push-Abos (max. 10 Einträge) unter /var/lib/private/meshlink-chat
+# Einziger Schreibort: Push-Abos (max. 10 Einträge) und Einstellungen aus der App unter /var/lib/private/meshlink-chat
 StateDirectory=meshlink-chat
 StateDirectoryMode=0700
 ExecStart=$NODE_BIN $DEST/server/server.js

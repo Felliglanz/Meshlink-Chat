@@ -49,7 +49,7 @@ function pushHostAllowed(endpoint, extra = []) {
 const parseHosts = (s) => String(s || '').split(',').map((x) => x.trim().toLowerCase()).filter((x) => /^(\*\.)?[a-z0-9.-]+$/.test(x));
 
 function createPush({ secret, contact, stateDir, hosts = '', log = console }) {
-  const extraHosts = parseHosts(hosts);
+  let extraHosts = parseHosts(hosts);
   const allowed = (endpoint) => pushHostAllowed(endpoint, extraHosts);
   // ---- VAPID-Schlüssel (P-256), stabil über Neustarts
   let priv;
@@ -167,6 +167,7 @@ function createPush({ secret, contact, stateDir, hosts = '', log = console }) {
     add,
     remove,
     send,
+    setHosts: (h) => { extraHosts = parseHosts(h); }, // Server-Einstellungen in der App
     _encrypt: encrypt, // für Tests
   };
 }

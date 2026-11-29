@@ -68,3 +68,57 @@ test('Server: TRUST_PROXY=0 ignoriert gefälschte Absender-Adressen', async (t) 
   for (let i = 0; i < 8; i++) assert.strictEqual((await login(s, 'falsch', { 'cf-connecting-ip': `203.0.113.${i}` })).status, 401);
   assert.strictEqual((await login(s, 'richtig-1234', { 'cf-connecting-ip': '203.0.113.99' })).status, 429);
 });
+
+test('Server: Einstellungen aus der App', async (t) => {
+  const fs = require('node:fs'); const os = require('node:os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'meshlink-test-'));
+  let s = await start({ STATE_DIRECTORY: dir });
+  t.after(() => { s.proc.kill(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const cookieOf = (r) => (r.headers.get('set-cookie') || '').split(';')[0];
+  const call = (p, cookie, body) => fetch(s.url(p), { method: body ? 'POST' : 'GET', headers: { Cookie: cookie, 'Content-Type': 'application/json', Origin: s.url('') }, body: body ? JSON.stringify(body) : undefined });
+  const c1 = cookieOf(await login(s, 'richtig-1234'));
+  const c2 = cookieOf(await login(s, 'richtig-1234', { 'cf-connecting-ip': '198.51.100.20' }));
+
+  await t.test('gesperrte Werte (MeshMonitor-Adresse, Token, Bind) lassen sich nicht setzen', async () => {
+    for (const k of ['mmUrl', 'mmToken', 'host', 'port', 'remoteAdmin']) assert.strictEqual((await call('/api/settings', c1, { values: { [k]: 'x' } })).status, 400, k);
+    assert.strictEqual((await call('/api/settings', c1, { values: { pollMs: 50 } })).status, 400);
+    const j = await (await call('/api/settings', c1)).json();
+    assert.ok(!JSON.stringify(j).includes('test"') || j.fixed.tokenSet === true); // der Token selbst kommt nie zurück
+    assert.ok(!('mmToken' in j.fixed));
+  });
+
+  await t.test('erlaubter Wert wird gespeichert und gilt nach Neustart', async () => {
+    const r = await call('/api/settings', c1, { values: { pollMs: 5000, myName: 'Test Name' } });
+    assert.strictEqual(r.status, 200);
+    const j = await r.json();
+    assert.strictEqual(j.fields.pollMs.value, 5000);
+    assert.ok(fs.existsSync(path.join(dir, 'settings.json')));
+    assert.strictEqual(fs.statSync(path.join(dir, 'settings.json')).mode & 0o777, 0o600);
+  });
+
+  await t.test('Passwort ändern: falsches altes abgelehnt, danach gilt nur das neue, andere Geräte sind abgemeldet', async () => {
+    assert.strictEqual((await call('/api/settings/password', c1, { old: 'falsch', new: 'neues-passwort' })).status, 403);
+    const r = await call('/api/settings/password', c1, { old: 'richtig-1234', new: 'neues-passwort' });
+    assert.strictEqual(r.status, 200);
+    const c1b = cookieOf(r);
+    assert.strictEqual((await call('/api/settings', c1b)).status, 200, 'eigene neue Sitzung gilt');
+    assert.strictEqual((await call('/api/settings', c2)).status, 401, 'anderes Gerät abgemeldet');
+    assert.strictEqual((await login(s, 'richtig-1234', { 'cf-connecting-ip': '198.51.100.21' })).status, 401, 'altes Passwort gilt nicht mehr');
+    assert.strictEqual((await login(s, 'neues-passwort', { 'cf-connecting-ip': '198.51.100.22' })).status, 200);
+    assert.ok(!fs.readFileSync(path.join(dir, 'settings.json'), 'utf8').includes('neues-passwort'), 'Passwort nie im Klartext');
+  });
+
+  await t.test('nach Neustart: Werte und Passwort bleiben', async () => {
+    s.proc.kill(); await new Promise((r) => setTimeout(r, 300));
+    s = await start({ STATE_DIRECTORY: dir });
+    const c = cookieOf(await login(s, 'neues-passwort'));
+    const j = await (await call('/api/settings', c)).json();
+    assert.strictEqual(j.fields.pollMs.value, 5000);
+    assert.strictEqual(j.fields.myName.value, 'Test Name');
+    assert.strictEqual(j.ownPassword, true);
+    // Alle abmelden: die alte Sitzung gilt danach nicht mehr, die neue schon
+    const r = await call('/api/settings/logout-all', c, {});
+    assert.strictEqual((await call('/api/settings', c)).status, 401);
+    assert.strictEqual((await call('/api/settings', cookieOf(r))).status, 200);
+  });
+});

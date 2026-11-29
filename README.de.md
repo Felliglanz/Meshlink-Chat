@@ -201,6 +201,14 @@ Offene Apps laden sich nach einem Update von selbst neu. Wenn du nur die Konfigu
 
 Nach jeder Änderung: `/opt/meshlink-chat/install.sh --update`.
 
+**Ohne Konsole:** Unter ☰ → Einstellungen → **Server-Einstellungen** lassen sich die harmlosen Werte direkt in der
+App ändern und gelten sofort: Abfrage-Intervall, Nachrichten je Abruf, wie lange ein Gerät angemeldet bleibt,
+eigener Name und Node-ID, Quelle, `TRUST_PROXY` und weitere Push-Dienste. Die Repeater-Verwaltung lässt sich dort
+abschalten, das App-Passwort ändern, und alle anderen Geräte lassen sich abmelden. Das liegt im Datenordner des
+Dienstes (`settings.json`, Passwort nur als Hash) und gilt vor der `.env`. MeshMonitor-Adresse, Token, Bind-Adresse,
+Port und das Einschalten der Repeater-Verwaltung bleiben absichtlich bei der Konsole: Über die Adresse ließe sich
+der Token an einen fremden Server schicken, und mit Bind-Adresse oder Port kann man sich aussperren.
+
 </details>
 
 `uninstall.sh` entfernt den Dienst, `/opt/meshlink-chat` und die Push-Abos und prüft am Ende, dass nichts übrig ist.

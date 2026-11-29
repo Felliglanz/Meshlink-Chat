@@ -65,7 +65,8 @@ export function openDrawer() {
       ${notifOn ? `<button class="drawer-item" data-act="pushtest">${ICON.check}<span>${T('drawer.pushTest')}</span></button>` : ''}
       ${mc ? `<button class="drawer-item" data-act="watch">${ICON.radio}<span>${T('drawer.watch', { state: S.watch.on ? T('common.on') : T('common.off') })}</span></button>` : ''}
       <button class="drawer-item" data-act="own">${ICON.user}<span>${T('own.title')}</span></button>
-      <button class="drawer-item" data-act="lang">${ICON.globe}<span>${T('drawer.language', { name: esc(langName(LANG)) })}</span></button>`)}
+      <button class="drawer-item" data-act="lang">${ICON.globe}<span>${T('drawer.language', { name: esc(langName(LANG)) })}</span></button>
+      <button class="drawer-item ${S.view === 'settings' ? 'active' : ''}" data-act="settings">${ICON.gear}<span>${T('set.title')}</span></button>`)}
       <div class="drawer-spacer"></div>
       <div class="theme-switch" role="radiogroup" aria-label="${esc(T('theme.aria'))}">${themeBtn('system', 'auto')}${themeBtn('light', 'sun')}${themeBtn('dark', 'moon')}</div>
       <button class="drawer-item" data-act="reload">${ICON.refresh}<span>${T('drawer.reload')}</span></button>
@@ -105,6 +106,7 @@ export function openDrawer() {
     else if (act === 'search') { if (S.view !== 'search') go('search'); }
     else if (act === 'ask') { if (S.view !== 'ask') go('ask'); }
     else if (act === 'channels') { if (S.view !== 'channels') go('channels'); }
+    else if (act === 'settings') { if (S.view !== 'settings') go('settings'); }
     else if (act === 'stats') { if (S.view !== 'stats') go('stats'); }
     else if (act === 'repeaters') { if (S.view !== 'repeaters') go('repeaters'); }
     else if (act === 'packets') { if (S.view !== 'packets') go('packets'); }

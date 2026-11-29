@@ -25,7 +25,7 @@ main() {
     t 'Dienst meshlink-chat entfernt.' 'Service meshlink-chat removed.'; echo
   fi
 
-  # ---- Dateien (inkl. Push-Abos im systemd-StateDirectory)
+  # ---- Dateien (inkl. Push-Abos und App-Einstellungen im systemd-StateDirectory)
   rm -rf /var/lib/meshlink-chat /var/lib/private/meshlink-chat
   rm -rf "$DEST"
 

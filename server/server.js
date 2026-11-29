@@ -35,12 +35,23 @@ const cfg = {
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const { createPush } = require('./push');
+const { createSettings } = require('./settings');
 const i18n = require('./i18n');
+// Einstellungen aus der App (☰ → Server-Einstellungen) gelten vor der .env, aber nur für freigegebene Werte
+const settings = createSettings({ stateDir: process.env.STATE_DIRECTORY || null });
+const ENV_CFG = { pollMs: cfg.pollMs, idlePollMs: cfg.idlePollMs, historyLimit: cfg.historyLimit, sessionDays: cfg.sessionDays, myName: cfg.myName,
+  myNodeId: cfg.myNodeId, sourceId: cfg.sourceId, trustProxy: cfg.trustProxy, pushHosts: process.env.PUSH_HOSTS || '', remoteAdmin: cfg.remoteAdmin };
+function applySettings() {
+  const v = settings.values();
+  for (const k of ['pollMs', 'idlePollMs', 'historyLimit', 'sessionDays', 'myName', 'myNodeId', 'sourceId', 'trustProxy', 'pushHosts']) cfg[k] = v[k] !== undefined ? v[k] : ENV_CFG[k];
+  cfg.remoteAdmin = ENV_CFG.remoteAdmin && !v.remoteAdminOff; // einschalten geht nur über die .env
+}
+applySettings();
 const push = createPush({
   secret: cfg.secret,
   contact: process.env.PUSH_CONTACT || 'mailto:meshlink-chat@example.invalid',
   stateDir: process.env.STATE_DIRECTORY || null, // von systemd (StateDirectory=meshlink-chat)
-  hosts: process.env.PUSH_HOSTS || '',
+  hosts: cfg.pushHosts,
 });
 const BROADCAST = new Set(['!ffffffff', 'ffffffff', '4294967295', '^all', 'broadcast', 'all']);
 
@@ -1961,7 +1972,9 @@ function schedule(delay) {
 
 // ---------------------------------------------------------------- Auth
 
-const pwKey = () => crypto.createHmac('sha256', cfg.secret).update(cfg.password).digest();
+// Schlüssel der Sitzungen: hängt am Passwort (aus der .env oder aus der App) und am Zähler „alle abmelden“.
+// Ohne beides wie bisher – bestehende Sitzungen bleiben nach dem Update gültig.
+const pwKey = () => { const salt = settings.sessionSalt(); return crypto.createHmac('sha256', cfg.secret).update(salt === '|0' ? cfg.password : `${cfg.password}|${salt}`).digest(); };
 function sign(exp) {
   return crypto.createHmac('sha256', pwKey()).update(String(exp)).digest('base64url');
 }
@@ -1980,7 +1993,21 @@ function validSession(req) {
   const b = Buffer.from(sign(exp));
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
+const sessionCookie = (req) => `mc_session=${encodeURIComponent(makeSession())}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${cfg.sessionDays * 86400}${isHttps(req) ? '; Secure' : ''}`;
+// Für die Einstellungsseite: wirksame Werte, Werte aus der .env, was nur angezeigt wird (nie der Token selbst)
+function settingsPayload() {
+  const own = settings.values();
+  const pick = (k) => ({ value: k === 'remoteAdminOff' ? Boolean(own.remoteAdminOff) : cfg[k], env: ENV_CFG[k], own: own[k] !== undefined });
+  return {
+    persistent: settings.persistent, ownPassword: settings.hasPassword(),
+    fields: Object.fromEntries(['pollMs', 'idlePollMs', 'historyLimit', 'sessionDays', 'myName', 'myNodeId', 'sourceId', 'trustProxy', 'pushHosts', 'remoteAdminOff'].map((k) => [k, pick(k)])),
+    fixed: { mmUrl: cfg.mmUrl, tokenSet: Boolean(cfg.mmToken), bind: cfg.host, port: cfg.port, remoteAdmin: ENV_CFG.remoteAdmin, envFile: path.join(__dirname, '..', '.env') },
+    sources: state.sources.map((x) => ({ id: x.id, name: x.name, primary: x.primary })),
+  };
+}
 function checkPassword(pw) {
+  const own = settings.checkPassword(pw); // in der App geändert: nur noch dieses Passwort gilt
+  if (own !== null) return own;
   const a = crypto.createHash('sha256').update(String(pw)).digest();
   const b = crypto.createHash('sha256').update(cfg.password).digest();
   return crypto.timingSafeEqual(a, b);
@@ -2111,8 +2138,7 @@ async function handleApi(req, res, url) {
       return send(res, 401, { error: T('srv.wrongPassword') });
     }
     attempts.delete(ip);
-    const cookie = `mc_session=${encodeURIComponent(makeSession())}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${cfg.sessionDays * 86400}${isHttps(req) ? '; Secure' : ''}`;
-    return send(res, 200, { ok: true }, { 'Set-Cookie': cookie });
+    return send(res, 200, { ok: true }, { 'Set-Cookie': sessionCookie(req) });
   }
 
   if (p === '/api/logout' && req.method === 'POST') {
@@ -2851,6 +2877,40 @@ async function handleApi(req, res, url) {
       for (const [k, v] of state.visible) if (v < Date.now()) state.visible.delete(k);
     }
     return send(res, 200, { ok: true });
+  }
+
+  // ---- Server-Einstellungen
+  if (p === '/api/settings' && req.method === 'GET') return send(res, 200, settingsPayload());
+  if (p === '/api/settings' && req.method === 'POST') {
+    const b = await readBody(req);
+    const before = { ...cfg };
+    try { settings.update(b.values || {}); } catch (e) { return send(res, 400, { error: T('set.invalid', { field: e.field || '?' }), field: e.field }); }
+    applySettings();
+    push.setHosts(cfg.pushHosts);
+    // Was sofort wirken soll
+    if (cfg.myName && cfg.myName !== before.myName) state.myNames.add(cfg.myName);
+    if (cfg.myNodeId !== before.myNodeId) { state.me = cfg.myNodeId || ''; state.lastMeta = 0; }
+    if (cfg.remoteAdmin !== before.remoteAdmin || cfg.myNodeId !== before.myNodeId) { state.nodesSig = ''; await refreshMeta().catch(() => {}); }
+    if (cfg.sourceId !== before.sourceId && state.sources.length) {
+      const target = cfg.sourceId && state.sources.some((x) => x.id === cfg.sourceId) ? cfg.sourceId : state.sources.find((x) => x.primary)?.id;
+      if (target && target !== state.source?.id) await switchSource(target).catch((e) => console.error('[settings] Quelle:', e.message));
+    }
+    return send(res, 200, settingsPayload());
+  }
+  if (p === '/api/settings/password' && req.method === 'POST') {
+    const b = await readBody(req);
+    const ip = clientIp(req);
+    if (rateLimited(ip)) return send(res, 429, { error: T('srv.tooManyLogins') });
+    if (!checkPassword(b.old || '')) { noteFailure(ip); await new Promise((r) => setTimeout(r, 600)); return send(res, 403, { error: T('set.pwWrong') }); }
+    const pw = String(b.new || '');
+    if (pw.length < 8 || pw.length > 200) return send(res, 400, { error: T('set.pwShort') });
+    settings.setPassword(pw);
+    // Alle anderen Geräte sind jetzt abgemeldet; dieses bekommt eine neue Sitzung
+    return send(res, 200, { ok: true, persistent: settings.persistent }, { 'Set-Cookie': sessionCookie(req) });
+  }
+  if (p === '/api/settings/logout-all' && req.method === 'POST') {
+    settings.logoutAll();
+    return send(res, 200, { ok: true }, { 'Set-Cookie': sessionCookie(req) });
   }
 
   if (p === '/api/source' && req.method === 'POST') {
