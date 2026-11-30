@@ -632,10 +632,12 @@ function adminJob(fn, T = mmErrT) {
   adminJobs.set(id, job);
   fn().then((result) => Object.assign(job, { state: 'done', result }))
     .catch((e) => {
-      console.error('[admin]', e.status || '', e.code || '', e.message);
-      // Eigene Zeitgrenze abgelaufen (AbortSignal) = wie ein Timeout von MeshMonitor: keine Antwort vom Repeater
-      const timeout = e.status === 504 || e.name === 'TimeoutError' || e.name === 'AbortError';
-      Object.assign(job, { state: 'error', error: e.status === 401 ? T('srv.tokenRejected') : timeout && !e.code ? T('adm.timeout') : e.message, code: e.code || (e.status === 403 ? 'FORBIDDEN' : timeout ? 'CLI_TIMEOUT' : null) });
+      // Eigene Zeitgrenze abgelaufen (AbortSignal) oder MeshMonitor meldet 504/REQUEST_TIMEOUT: keine Antwort vom
+      // Repeater in der Zeit – der Befehl kann trotzdem noch ankommen (Funk), also kein harter Fehler
+      const timeout = e.status === 504 || e.code === 'REQUEST_TIMEOUT' || e.name === 'TimeoutError' || e.name === 'AbortError';
+      if (timeout) console.log('[admin] Repeater hat nicht rechtzeitig geantwortet – kann noch ankommen, erst prüfen, dann nochmal');
+      else console.error('[admin]', e.status || '', e.code || '', e.message);
+      Object.assign(job, { state: 'error', error: e.status === 401 ? T('srv.tokenRejected') : timeout ? T('adm.timeout') : e.message, code: timeout ? 'CLI_TIMEOUT' : e.code || (e.status === 403 ? 'FORBIDDEN' : null) });
     });
   return id;
 }
@@ -706,9 +708,20 @@ function nodeByName(name) {
 }
 const posOf = (n) => (n && n.lat != null && n.lon != null ? [n.lat, n.lon] : null);
 
+const SEND_TIMEOUT_MS = Number(process.env.SEND_TIMEOUT_MS) || 60000; // nur für Tests änderbar
 const mmErrT = i18n.translator(i18n.DEFAULT);
+// Erwartbare Absagen von MeshMonitor (keine Störung): nur als Hinweis ins Protokoll, nicht als Fehler
+const MM_EXPECTED = new Set(['RESEND_COOLDOWN', 'ALREADY_HEARD', 'ALREADY_DELIVERED', 'RESEND_LIMIT', 'RESEND_TOO_OLD']);
+const MM_EXPECTED_TEXT = {
+  RESEND_COOLDOWN: (e) => `Nochmal senden zu früh – MeshMonitor erlaubt es erst in ${e.body?.retryAfterSeconds ?? '?'} s wieder`,
+  ALREADY_HEARD: () => 'Nochmal senden nicht nötig – ein Repeater hat die Nachricht schon weitergesendet',
+  ALREADY_DELIVERED: () => 'Nochmal senden nicht nötig – die Nachricht ist schon zugestellt',
+  RESEND_LIMIT: () => 'Nochmal senden: Höchstzahl an Wiederholungen erreicht',
+  RESEND_TOO_OLD: () => 'Nochmal senden: Nachricht zu alt',
+};
 function mmError(res, e, T = mmErrT) {
-  console.error('[mm]', e.status || '', e.code || '', e.message);
+  if (MM_EXPECTED.has(e.code)) console.log(`[resend] ${MM_EXPECTED_TEXT[e.code](e)}`);
+  else console.error('[mm]', e.status || '', e.code || '', e.message);
   const status = e.status === 401 ? 502 : e.status && e.status < 500 ? e.status : 502; // 401 hieße für die App „abgemeldet“
   return send(res, status, { error: e.status === 401 ? T('srv.tokenRejected') : e.message, code: e.code || null, retryAfter: e.body?.retryAfter ?? e.body?.retryAfterSeconds ?? null });
 }
@@ -1161,6 +1174,11 @@ async function eachChannelMsg(idx, from, to, cb) {
 }
 // Jeden Kanal einzeln abarbeiten. MeshMonitor prüft die Leserechte je Kanal (channel_N): Kanäle ohne Recht
 // werden übersprungen statt die ganze Abfrage abzubrechen. Rückgabe: Namen der übersprungenen Kanäle.
+// Kein einziger Kanal lesbar: liegt bei Admin-Tokens an MeshMonitor (der Kanal-Endpunkt wertet den API-Token
+// nicht aus und sieht einen anonymen Besucher). Dann 6 Std. gar nicht mehr fragen und gleich v1 nehmen.
+const CH_ENDPOINT_PAUSE_MS = 6 * 3600000;
+let chEndpointOffUntil = 0;
+const channelEndpointUsable = () => state.source?.protocol === 'meshcore' && state.channels.length > 0 && Date.now() >= chEndpointOffUntil;
 async function eachReadableChannel(fn) {
   const skipped = [];
   for (const c of state.channels) {
@@ -1168,6 +1186,11 @@ async function eachReadableChannel(fn) {
       if (e.status === 403) { skipped.push(c.name || `#${c.index}`); continue; }
       throw e;
     }
+  }
+  if (skipped.length && skipped.length === state.channels.length) {
+    chEndpointOffUntil = Date.now() + CH_ENDPOINT_PAUSE_MS;
+    console.log('[kanäle] MeshMonitor gibt über den Kanal-Endpunkt keinen Kanal frei (403) – nutze 6 Std. lang den allgemeinen Nachrichten-Endpunkt. Statistik und Erwähnungen stimmen trotzdem, nur Reaktionen fehlen dort.');
+    throw Object.assign(new Error('kein Kanal lesbar'), { status: 403, allChannels: true });
   }
   if (skipped.length) console.log(`[kanäle] ohne Leserecht übersprungen: ${skipped.join(', ')}`);
   return skipped;
@@ -1188,11 +1211,16 @@ async function mentionsSince(days) {
   let truncated = false;
   let skipped = [];
   if (names.length) {
-    if (state.source.protocol === 'meshcore' && state.channels.length) {
-      skipped = await eachReadableChannel(async (c) => {
-        if (await eachChannelMsg(c.index, from, Date.now() + 60000, (m) => { if (hit(m) && found.size < 2000) found.set(m.id, m); })) truncated = true;
-      });
-    } else {
+    let viaChannels = false;
+    if (channelEndpointUsable()) {
+      try {
+        skipped = await eachReadableChannel(async (c) => {
+          if (await eachChannelMsg(c.index, from, Date.now() + 60000, (m) => { if (hit(m) && found.size < 2000) found.set(m.id, m); })) truncated = true;
+        });
+        viaChannels = true;
+      } catch (e) { if (!e.allChannels) throw e; found.clear(); truncated = false; skipped = []; }
+    }
+    if (!viaChannels) {
       const raw = asArray(await mm(`${sp()}/messages?limit=5000&since=${state.source.protocol === 'meshcore' ? from : Math.floor(from / 1000)}`, { timeout: 60000 }), 'messages');
       for (const r of raw) { const m = buildMsg(r); if (m && m.ts >= from && hit(m)) found.set(m.id, m); }
       truncated = raw.length >= 5000;
@@ -1337,10 +1365,9 @@ async function messageStats(from, to, starts) {
   let paged = false;
   let skipped = [];
   let dmSkipped = false;
-  if (state.source.protocol === 'meshcore' && state.channels.length) {
+  if (channelEndpointUsable()) {
     try {
       skipped = await eachReadableChannel((c) => channelMessagesInto(g, c.index, from, to, starts, me));
-      if (skipped.length === state.channels.length) throw Object.assign(new Error('kein Kanal lesbar'), { status: 403 });
       // DMs (Reaktionen auf DMs liefert v1 nicht – die sind selten); ohne DM-Leserecht ohne DMs weiter
       try {
         const dms = asArray(await mm(`${sp()}/messages?channel=-1&limit=20000&since=${sinceQ}`, { timeout: 60000 }), 'messages');
@@ -1351,7 +1378,7 @@ async function messageStats(from, to, starts) {
       reactionsKnown = true;
     } catch (e) {
       if (e.status === 401) throw e;
-      console.error('[stats] Kanal-Endpunkt nicht nutzbar, nehme v1:', e.status || '', e.message);
+      if (!e.allChannels) console.error('[stats] Kanal-Endpunkt nicht nutzbar, nehme v1:', e.status || '', e.message);
       g = newMsgAgg(starts);
       skipped = [];
       dmSkipped = false;
@@ -1912,7 +1939,7 @@ async function fetchReactions(full) {
       if (JSON.stringify(list) !== JSON.stringify(store.get(id) || [])) {
         store.set(id, list);
         (dm ? state.dmHeardDirty : state.chHeardDirty).add(id);
-        console.log(`[echo] ${dm ? 'DM' : 'Kanal'} ${id.slice(0, 24)}: ${list.length} Repeater (${list.map((h) => `${h.name || '#' + h.hash}${h.snr != null ? ` ${h.snr}` : ''}`).join(', ')})`);
+        echoLog.set(id, { dm, list, at: Date.now() });
       }
     }
     const ds = str(r.deliveryStatus).toLowerCase();
@@ -1920,7 +1947,27 @@ async function fetchReactions(full) {
       state.delivery.set(str(r.id), { state: ds, rtt: Number.isFinite(Number(r.roundTripMs)) && r.roundTripMs != null ? Math.round(Number(r.roundTripMs)) : null });
     }
   }
+  flushEchoLog();
   return ids;
+}
+
+// Protokoll: je Nachricht eine Zeile mit dem Endstand, sobald 20 s nichts mehr dazukam (statt einer Zeile je neuem
+// Repeater). Beim Start nur eine Sammelzeile für schon bekannte Nachrichten.
+const echoLog = new Map(); // id -> { dm, list, at }
+let echoLogPrimed = false;
+function flushEchoLog() {
+  if (!echoLogPrimed) {
+    echoLogPrimed = true;
+    if (echoLog.size) console.log(`[echo] ${echoLog.size} ältere eigene Nachrichten mit gehörten Repeatern geladen`);
+    echoLog.clear();
+    return;
+  }
+  const now = Date.now();
+  for (const [id, e] of echoLog) {
+    if (now - e.at < 20000) continue;
+    echoLog.delete(id);
+    console.log(`[echo] ${e.dm ? 'DM' : 'Kanal'} ${id.slice(0, 24)}: ${e.list.length} Repeater (${e.list.map((h) => `${h.name || '#' + h.hash}${h.snr != null ? ` ${h.snr}` : ''}`).join(', ')})`);
+  }
 }
 
 // Je Gerät entscheiden: App gerade offen -> kein Push; Chat stumm -> nie; Kanal auf "alle" -> jede Nachricht.
@@ -2231,11 +2278,20 @@ async function handleApi(req, res, url) {
     if (!b.to && typeof b.scope === 'string' && b.scope.length <= 63) body.scope = b.scope.replace(/[^0-9A-Za-z-]/g, '');
     if (state.source.protocol === 'meshcore') { delete body.replyId; delete body.emoji; }
     try {
-      const r = unwrap(await mm(`${sp()}/messages`, { method: 'POST', body }));
+      // MeshMonitor antwortet erst, wenn der Companion die Nachricht angenommen hat – ist das Gerät beschäftigt
+      // (Repeater-Anmeldung, Warteschlange), dauert das. Darum großzügig warten.
+      const r = unwrap(await mm(`${sp()}/messages`, { method: 'POST', body, timeout: SEND_TIMEOUT_MS }));
       setTimeout(() => schedule(0), 300);
       setTimeout(() => schedule(0), 2500);
       return send(res, 200, { ok: true, id: r?.messageId ?? r?.id ?? null, result: r });
     } catch (e) {
+      // Keine Antwort in der Zeit heißt nicht „nicht gesendet“: oft ist sie längst draußen. Die App prüft dann,
+      // ob sie in MeshMonitor auftaucht, statt einen Fehler zu melden (sonst sendet man sie doppelt).
+      if (e.name === 'TimeoutError' || e.name === 'AbortError' || e.status === 504) {
+        console.log(`[send] keine Antwort von MeshMonitor nach ${Math.round(SEND_TIMEOUT_MS / 1000)} s – vermutlich trotzdem gesendet, die App prüft nach`);
+        for (const ms of [500, 3000, 8000, 20000]) setTimeout(() => schedule(0), ms);
+        return send(res, 202, { ok: true, pending: true, id: null });
+      }
       console.error('[send]', e.status || '', e.message, JSON.stringify(e.body || {}).slice(0, 500));
       return send(res, e.status && e.status < 500 ? e.status : 502, { error: e.message, code: e.code });
     }

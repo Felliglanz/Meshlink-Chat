@@ -328,6 +328,8 @@ if (process.env.MOCK_PROTO === 'meshcore') {
         }
         if (q.text.includes('#clash')) grpPacket({ ...m, id: `${m.id}-fremd`, fromName: 'Alex' }, 2000, ['c4c4'], 4);
       }
+      // "#slow" = Companion beschäftigt: die Nachricht ist längst raus, MeshMonitor antwortet aber erst nach MOCK_SLOW_MS (Standard 70 s)
+      if (q.text.includes('#slow')) await new Promise((r) => setTimeout(r, Number(process.env.MOCK_SLOW_MS || 70000)));
       return J(201, { success: true, data: { messageId: `sent-${t}-z`, deliveryState: 'pending' } });
     }
     // Kanäle wie MeshMonitor: PUT /api/channels/:id schreibt den Slot (psk Base64, 16 Byte), DELETE entfernt ihn samt Nachrichten
@@ -421,6 +423,8 @@ if (process.env.MOCK_PROTO === 'meshcore') {
     // Kanal-Verlauf mit Blättern (wie MeshMonitor: neueste Seite zuerst, innerhalb der Seite älteste zuerst)
     const chm = /^\/api\/sources\/mc1\/meshcore\/messages\/channel\/(\d+)$/.exec(url.pathname);
     if (chm) {
+      // MOCK_CH_ANON=1: wie MeshMonitor bis heute – der Kanal-Endpunkt wertet den API-Token nicht aus (anonym → 403 bei jedem Kanal)
+      if (process.env.MOCK_CH_ANON) return J(403, { error: 'Insufficient permissions', code: 'FORBIDDEN', required: { resource: `channel_${chm[1]}`, action: 'read' } });
       if (process.env.MOCK_DENY_CH && Number(chm[1]) === Number(process.env.MOCK_DENY_CH)) return J(403, { success: false, error: 'Insufficient permissions', required: { resource: `channel_${chm[1]}`, action: 'read' } });
       const idx = Number(chm[1]); const lim = Math.min(1000, Number(url.searchParams.get('limit') || 100)); const off = Number(url.searchParams.get('offset') || 0);
       const all = messages.filter((x) => x.channel === idx).sort((x, y) => y.createdAt - x.createdAt);
@@ -506,6 +510,11 @@ if (process.env.MOCK_PROTO === 'meshcore') {
       const id = decodeURIComponent(rs[1]); const m = messages.find((x) => x.id === id);
       console.log('[mock-mc] resend', id);
       if (!m) return J(404, { success: false, error: 'Message not found', code: 'MESSAGE_NOT_FOUND' });
+      // Wie MeshMonitor: 30 s Abstand ab dem letzten Senden (auch ab dem automatischen Nochmal-Senden); MOCK_COOLDOWN=1 tut so, als hätte MeshMonitor gerade selbst nochmal gesendet
+      const lastAct = Math.max(m.createdAt, m.lastResendAt || 0, process.env.MOCK_COOLDOWN ? Date.now() - 12000 : 0);
+      if (Date.now() - lastAct < 30000) return J(429, { success: false, error: 'Wait before resending this message', code: 'RESEND_COOLDOWN', retryAfterSeconds: Math.ceil((lastAct + 30000 - Date.now()) / 1000) });
+      if ((m.heardBy || []).length) return J(409, { success: false, error: 'A repeater already relayed this message', code: 'ALREADY_HEARD' });
+      m.lastResendAt = Date.now();
       m.resends = (m.resends || 0) + 1;
       // Resend: gleiche Bytes wie das Original -> eigene Aussendung und Echos; dazu ein fremder Absender mit demselben Text (darf nicht zählen)
       if (m.channel >= 0) {

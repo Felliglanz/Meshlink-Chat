@@ -141,6 +141,22 @@ export async function sendText(text, replyToId, emoji = false) {
   scheduleRender();
   try {
     const r = await api('/api/send', { method: 'POST', body });
+    if (r.pending) {
+      // MeshMonitor hat nicht rechtzeitig geantwortet – meist ist die Nachricht trotzdem draußen. Die Blase wartet,
+      // bis sie in MeshMonitor auftaucht (dann ersetzt sie die echte, siehe resolvePending); sonst nach 75 s „fehlgeschlagen“.
+      const t = S.msgs.get(tid);
+      if (t) t.state = 'checking';
+      toast(T('send.checking'));
+      setTimeout(() => {
+        const x = S.msgs.get(tid);
+        if (x?.state !== 'checking') return;
+        x.state = 'failed';
+        toast(T('send.checkFailed'));
+        scheduleRender();
+      }, 75000);
+      scheduleRender();
+      return;
+    }
     if (r.id != null) S.sentIds.add(String(r.id));
     const t = S.msgs.get(tid);
     if (t) t.state = 'sent';

@@ -78,7 +78,7 @@
   "adm.cmdPlaceholder": "Send a command …",
   "adm.noOutput": "(no output)",
   "adm.failed": "Failed",
-  "adm.timeout": "No reply from the repeater (radio). Try again later.",
+  "adm.timeout": "No timely reply from the repeater (radio). The command may still get through – check first, then try again.",
   "adm.timeoutResumed": "No reply. If the repeater rebooted, log out and log in again.",
   "adm.notOnDevice": "The repeater is not saved as a contact on your device.",
   "adm.gInfo": "Public info",
@@ -1407,5 +1407,12 @@
   "log.sOther": "Other",
   "log.sOtherVal": "{push} push subscriptions · settings saved: {set} · repeater admin {adm}",
   "log.yes": "yes",
-  "log.no": "no"
+  "log.no": "no",
+  "send.checking": "MeshMonitor is slow to answer – the message has probably gone out anyway. Checking, please don't send it again right away.",
+  "send.checkFailed": "The message has not shown up in MeshMonitor after more than a minute. Check whether repeaters heard it before sending it again.",
+  "state.checking": "Unclear – checking whether it went out",
+  "resend.cooldown": "MeshMonitor just sent it (maybe automatically). You can resend in {s} s.",
+  "resend.readyAgain": "Resending is possible again.",
+  "resend.notNeededHeard": "Not needed: a repeater already relayed the message.",
+  "resend.notNeededDelivered": "Not needed: the message has already been delivered."
 }

@@ -78,7 +78,7 @@
   "adm.cmdPlaceholder": "Befehl senden …",
   "adm.noOutput": "(keine Ausgabe)",
   "adm.failed": "Fehlgeschlagen",
-  "adm.timeout": "Keine Antwort vom Repeater (Funk). Später noch einmal versuchen.",
+  "adm.timeout": "Keine rechtzeitige Antwort vom Repeater (Funk). Der Befehl kann trotzdem noch ankommen – erst prüfen, dann nochmal versuchen.",
   "adm.timeoutResumed": "Keine Antwort. Wurde der Repeater neu gestartet, bitte abmelden und neu anmelden.",
   "adm.notOnDevice": "Der Repeater ist nicht als Kontakt auf deinem Gerät gespeichert.",
   "adm.gInfo": "Öffentliche Info",
@@ -1407,5 +1407,12 @@
   "log.sOther": "Sonstiges",
   "log.sOtherVal": "{push} Push-Abos · Einstellungen gespeichert: {set} · Repeater-Verwaltung {adm}",
   "log.yes": "ja",
-  "log.no": "nein"
+  "log.no": "nein",
+  "send.checking": "MeshMonitor antwortet langsam – die Nachricht ist vermutlich trotzdem raus. Ich prüfe das, bitte nicht gleich nochmal senden.",
+  "send.checkFailed": "Nachricht ist nach über einer Minute nicht in MeshMonitor aufgetaucht. Schau, ob Repeater sie gehört haben, bevor du sie neu sendest.",
+  "state.checking": "Unklar – wird geprüft, ob sie raus ist",
+  "resend.cooldown": "MeshMonitor hat sie gerade erst gesendet (evtl. automatisch). Nochmal geht in {s} s.",
+  "resend.readyAgain": "Nochmal senden ist wieder möglich.",
+  "resend.notNeededHeard": "Nicht nötig: Ein Repeater hat die Nachricht schon weitergesendet.",
+  "resend.notNeededDelivered": "Nicht nötig: Die Nachricht ist schon zugestellt."
 }

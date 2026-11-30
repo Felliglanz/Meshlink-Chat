@@ -5,7 +5,7 @@ import { esc } from '../core/util.js';
 import { S } from '../core/state.js';
 import { api } from '../core/api.js';
 import { ic } from '../core/icons.js';
-import { toast } from '../ui.js';
+import { toast, toastCountdown } from '../ui.js';
 import { ECHO_WINDOW_MS, echoSince, isMine, isOwnOther, nodeName, relayLabel } from '../data.js';
 import { scheduleRender } from '../nav.js';
 import { sendText } from './composer.js';
@@ -80,6 +80,21 @@ export async function resend(id) {
     toast(T('resend.done', { n: r.n, max: RESEND_MAX }));
     setTimeout(scheduleRender, ECHO_WINDOW_MS + 500); // „…“ wieder zur Zahl werden lassen
   } catch (e) {
+    if (e.code === 'RESEND_COOLDOWN') {
+      // MeshMonitor zählt die 30 s ab dem letzten Senden – auch ab seinem eigenen automatischen Nochmal-Senden,
+      // von dem die App nichts weiß. Die Restzeit kommt mit: so lange Knopf weg und mitlaufend anzeigen.
+      const wait = Math.min(120, Math.max(1, Number(e.retryAfter) || 30));
+      r.busy = false; r.t = Date.now() - RESEND_COOLDOWN_MS + wait * 1000;
+      scheduleRender();
+      setTimeout(scheduleRender, wait * 1000 + 500);
+      toastCountdown((s) => T('resend.cooldown', { s }), wait, T('resend.readyAgain'));
+      return;
+    }
+    if (e.code === 'ALREADY_HEARD' || e.code === 'ALREADY_DELIVERED') {
+      r.n = RESEND_MAX; r.busy = false; scheduleRender();
+      toast(T(e.code === 'ALREADY_HEARD' ? 'resend.notNeededHeard' : 'resend.notNeededDelivered'));
+      return;
+    }
     const why = { ALREADY_HEARD: T('resend.whyHeard'), ALREADY_DELIVERED: T('resend.whyDelivered'), RESEND_TOO_OLD: T('resend.whyOld'), MESSAGE_NOT_FOUND: T('resend.whyUnknown'), NOT_OWN_MESSAGE: T('resend.whyNotOwn') }[e.code];
     toast(e.status === 403 ? T('common.noSendPerm') : e.code === 'TX_DISABLED' ? T('common.txDisabled') : T('resend.failed', { why: why || e.message }));
     if (why) r.n = RESEND_MAX; // dauerhaft nicht möglich -> Knopf ausblenden

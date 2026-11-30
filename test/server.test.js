@@ -137,3 +137,37 @@ test('Server: Protokoll ist lesbar, aber ohne Geheimnisse', async (t) => {
   assert.ok(!all.includes('geheim_123456'), 'Token geschwärzt');
   assert.ok(!all.includes('richtig-1234'), 'Passwort nie im Protokoll');
 });
+
+// Mit dem Mock (MeshCore): langsamer Companion und Nochmal-Senden-Sperre – nichts davon darf als Fehler enden
+test('Server: langsames Senden und Nochmal-Sperre sind keine Fehler', async (t) => {
+  const mockPort = await freePort();
+  const mock = spawn(process.execPath, [path.join(__dirname, '..', 'scripts', 'mock-meshmonitor.js')], {
+    env: { PATH: process.env.PATH, MOCK_PROTO: 'meshcore', MOCK_PORT: String(mockPort), MOCK_LIVE: '0', MOCK_INTERVAL: '3600000', MOCK_SLOW_MS: '2500', MOCK_COOLDOWN: '1', MOCK_CH_ANON: '1' },
+    stdio: 'ignore',
+  });
+  t.after(() => mock.kill());
+  for (let i = 0; i < 100; i++) { try { await fetch(`http://127.0.0.1:${mockPort}/api/health`); break; } catch { await new Promise((r) => setTimeout(r, 100)); } }
+  const s = await start({ MM_URL: `http://127.0.0.1:${mockPort}`, MM_TOKEN: 'mm_v1_test', SEND_TIMEOUT_MS: '800' });
+  t.after(() => s.proc.kill());
+  const cookie = ((await login(s, 'richtig-1234')).headers.get('set-cookie') || '').split(';')[0];
+  const post = (p, body) => fetch(s.url(p), { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: s.url(''), Cookie: cookie }, body: JSON.stringify(body) });
+  await fetch(s.url('/api/bootstrap'), { headers: { Cookie: cookie } });
+
+  const slow = await post('/api/send', { text: 'Test #slow', channel: 4 });
+  assert.strictEqual(slow.status, 202, 'keine Antwort in der Zeit = vermutlich gesendet, nicht 502');
+  assert.strictEqual((await slow.json()).pending, true);
+
+  const sent = await (await post('/api/send', { text: 'Test #noecho', channel: 4 })).json();
+  const cool = await post('/api/resend', { id: sent.id });
+  assert.strictEqual(cool.status, 429);
+  const cj = await cool.json();
+  assert.strictEqual(cj.code, 'RESEND_COOLDOWN');
+  assert.ok(cj.retryAfter > 0 && cj.retryAfter <= 30, 'Restzeit von MeshMonitor kommt mit');
+
+  // Kanal-Endpunkt verweigert alles (wie MeshMonitor mit API-Token): Statistik geht trotzdem, Hinweis nur einmal
+  for (let i = 0; i < 2; i++) assert.strictEqual((await fetch(s.url('/api/stats?days=1'), { headers: { Cookie: cookie } })).status, 200);
+  await new Promise((r) => setTimeout(r, 300));
+  const log = s.log();
+  assert.strictEqual(log.split('Kanal-Endpunkt keinen Kanal frei').length - 1, 1, log);
+  assert.ok(!/\[send\].*abort|\[mm\].*RESEND_COOLDOWN|\[stats\]/.test(log), log);
+});
