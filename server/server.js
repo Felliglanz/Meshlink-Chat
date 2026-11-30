@@ -7,7 +7,7 @@
  * Gespeichert wird nichts außer den Push-Abos (max. 10, siehe push.js) und den Einstellungen aus der App
  * (settings.js); alles andere liegt nur im Speicher.
  */
-const VERSION = '1.10.4';
+const VERSION = '1.10.5';
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
