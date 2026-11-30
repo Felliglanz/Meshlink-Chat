@@ -10,6 +10,7 @@ import { scopeKey } from '../scope.js';
 import { RESEND_COOLDOWN_MS } from './meta.js';
 import { scheduleRender } from '../nav.js';
 import { renderReplyBar } from './view.js';
+import { splitMessage, SPLIT_MAX_PARTS } from './split.js';
 
 // ------------------------------------------------------------------ Emoji-Auswahl (für PC; auf dem Handy hat die Tastatur Emojis)
 
@@ -94,8 +95,12 @@ export function setupComposer() {
   $('#composer').onsubmit = (e) => {
     e.preventDefault();
     const text = ta.value.trim();
-    if (!text || enc.encode(text).length > maxBytes(S.conv)) return;
-    sendText(text, S.replyTo);
+    if (!text) return;
+    if (enc.encode(text).length > maxBytes(S.conv)) {
+      const sp = S.splitLong ? splitMessage(text, maxBytes(S.conv)) : null;
+      if (!sp) return;
+      sendParts(sp, S.replyTo, S.conv);
+    } else sendText(text, S.replyTo);
     ta.value = '';
     saveDraft('');
     S.replyTo = null;
@@ -113,15 +118,40 @@ export function updateCount() {
   const n = enc.encode(ta.value.trim()).length;
   const max = maxBytes(S.conv);
   const c = $('#count');
-  c.textContent = n > max * 0.6 ? `${n}/${max}` : '';
-  c.classList.toggle('over', n > max);
-  $('#send').disabled = !n || n > max;
+  // Zu lang, aber Teilen ist an: vorher zeigen, wie viele Teile es werden
+  const sp = n > max && S.splitLong ? splitMessage(ta.value, max) : null;
+  c.textContent = sp ? T('split.count', { n: sp.parts.length }) : n > max * 0.6 ? `${n}/${max}` : '';
+  c.title = sp ? T('split.countTitle', { n: sp.parts.length, max }) : n > max && S.splitLong ? T('split.tooLong', { n: SPLIT_MAX_PARTS }) : '';
+  c.classList.toggle('over', n > max && !sp);
+  c.classList.toggle('split', Boolean(sp));
+  $('#send').disabled = !n || (n > max && !sp);
+}
+
+// Teile nacheinander senden: erst wenn MeshMonitor einen Teil angenommen hat, nach kurzer Pause der nächste
+// (sonst läuft die Warteschlange des Companions voll). Schlägt ein Teil fehl, bleibt der Rest im Eingabefeld.
+const PART_GAP_MS = 3000;
+async function sendParts(sp, replyId, conv) {
+  const n = sp.parts.length;
+  toast(T('split.sending', { n }));
+  for (let i = 0; i < n; i++) {
+    if (i) await new Promise((r) => setTimeout(r, PART_GAP_MS));
+    const ok = await sendText(sp.parts[i], i === 0 ? replyId : null, false, conv);
+    if (ok === false) {
+      const rest = sp.raw.slice(i).join(' ');
+      const ta = $('#input');
+      if (ta && S.conv === conv && !ta.value.trim()) { ta.value = rest; ta.dispatchEvent(new Event('input', { bubbles: true })); }
+      else save(`draft:${conv}`, rest);
+      toast(T('split.stopped', { i: i + 1, n }));
+      return;
+    }
+  }
 }
 
 function target(key) { return key.startsWith('dm:') ? { to: key.slice(3) } : { channel: Number(key.slice(3)) }; }
 
-export async function sendText(text, replyToId, emoji = false) {
-  const key = S.conv;
+// Rückgabe: true = angenommen, 'pending' = vermutlich gesendet (wird geprüft), false = fehlgeschlagen
+export async function sendText(text, replyToId, emoji = false, conv = S.conv) {
+  const key = conv;
   const reply = replyToId ? S.msgs.get(replyToId) : null;
   const body = { text, ...target(key) };
   if (key.startsWith('ch:') && S.source?.protocol === 'meshcore') {
@@ -155,7 +185,7 @@ export async function sendText(text, replyToId, emoji = false) {
         scheduleRender();
       }, 75000);
       scheduleRender();
-      return;
+      return 'pending';
     }
     if (r.id != null) S.sentIds.add(String(r.id));
     const t = S.msgs.get(tid);
@@ -168,8 +198,11 @@ export async function sendText(text, replyToId, emoji = false) {
     const t = S.msgs.get(tid);
     if (t) t.state = 'failed';
     toast(T('send.failed', { msg: e.message }));
+    scheduleRender();
+    return false;
   }
   scheduleRender();
+  return true;
 }
 
 export function sendReaction(msgId, emoji) {

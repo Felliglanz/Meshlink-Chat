@@ -36,3 +36,26 @@ test('Push: Verschlüsselung liefert aes128gcm-Kopf mit Datensatzgröße 4096', 
   assert.strictEqual(out.readUInt32BE(16), 4096);
   assert.strictEqual(out.readUInt8(20), 65);
 });
+
+test('Lange Nachrichten teilen: jeder Teil passt, Nummer dran, keine kaputten Zeichen oder Erwähnungen', async () => {
+  const { splitMessage } = await import('../public/js/chat/split.js');
+  const b = (s) => Buffer.byteLength(s);
+  assert.strictEqual(splitMessage('kurz', 145), null, 'passt in eine Nachricht');
+  const text = 'Hallo zusammen. Heute Abend teste ich die neuen Repeater auf dem Dachboden, bitte meldet euch kurz. '
+    + 'Wer mich hört, schickt bitte ein 👍 und die Anzahl der Hops zurück. Danke an @[Bob Handy] für die Hilfe! Größe ÄÖÜ ß 🇩🇪 Ende.';
+  const r = splitMessage(text, 145);
+  assert.ok(r && r.parts.length >= 2 && r.parts.length <= 4);
+  r.parts.forEach((p, i) => {
+    assert.ok(b(p) <= 145, `Teil ${i + 1}: ${b(p)} Bytes`);
+    assert.ok(p.endsWith(` (${i + 1}/${r.parts.length})`), p);
+    assert.ok(!p.includes('�'));
+  });
+  assert.strictEqual(r.raw.join(' ').replace(/\s+/g, ' '), text.replace(/\s+/g, ' '), 'nichts geht verloren');
+  assert.ok(r.parts.some((p) => p.includes('@[Bob Handy]')), 'Erwähnung bleibt ganz');
+  assert.ok(r.parts.some((p) => p.includes('🇩🇪')), 'Flagge bleibt ganz');
+  // Ohne Leerzeichen wird hart getrennt, Emoji bleiben trotzdem ganz
+  const emo = splitMessage('😀'.repeat(60), 100);
+  assert.ok(emo && emo.parts.every((p) => b(p) <= 100 && !p.includes('�')));
+  // Mehr als 4 Teile: nicht teilen
+  assert.strictEqual(splitMessage('wort '.repeat(200), 145), null);
+});

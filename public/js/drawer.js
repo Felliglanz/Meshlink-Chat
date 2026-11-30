@@ -10,6 +10,8 @@ import { closeSheet, openSheet, toast } from './ui.js';
 import { conversations, myName, readHistoryIfFresh, saveRead, shareRead } from './data.js';
 import { go, render, scheduleRender } from './nav.js';
 import { openOwnNodes } from './chat/actions.js';
+import { updateCount } from './chat/composer.js';
+import { SPLIT_MAX_PARTS } from './chat/split.js';
 import { unreadMentions } from './views/search.js';
 import { openAdvert, openWatch } from './views/repeaters.js';
 import { disablePush, dropPushSubscription, enablePush } from './push.js';
@@ -65,6 +67,7 @@ export function openDrawer() {
       <button class="drawer-item" data-act="notify">${ICON.bell}<span>${T('drawer.push', { state: notifOn ? T('common.on') : T('common.off') })}</span></button>
       ${notifOn ? `<button class="drawer-item" data-act="pushtest">${ICON.check}<span>${T('drawer.pushTest')}</span></button>` : ''}
       ${mc ? `<button class="drawer-item" data-act="watch">${ICON.radio}<span>${T('drawer.watch', { state: S.watch.on ? T('common.on') : T('common.off') })}</span></button>` : ''}
+      <button class="drawer-item" data-act="split">${ICON.note}<span>${T('drawer.split', { state: S.splitLong ? T('common.on') : T('common.off') })}</span></button>
       <button class="drawer-item" data-act="own">${ICON.user}<span>${T('own.title')}</span></button>
       <button class="drawer-item" data-act="lang">${ICON.globe}<span>${T('drawer.language', { name: esc(langName(LANG)) })}</span></button>
       <button class="drawer-item ${S.view === 'settings' ? 'active' : ''}" data-act="settings">${ICON.gear}<span>${T('set.title')}</span></button>`)}
@@ -114,6 +117,11 @@ export function openDrawer() {
     else if (act === 'packets') { if (S.view !== 'packets') go('packets'); }
     else if (act === 'mentions') { if (S.view !== 'mentions') go('mentions'); }
     else if (act === 'watch') openWatch();
+    else if (act === 'split') {
+      S.splitLong = !S.splitLong; save('splitLong', S.splitLong);
+      toast(T(S.splitLong ? 'split.on' : 'split.off', { n: SPLIT_MAX_PARTS }));
+      updateCount();
+    }
     else if (act === 'lang') openLanguage();
     else if (act === 'reload') location.reload();
     else if (act === 'notify') {

@@ -1414,5 +1414,13 @@
   "resend.cooldown": "MeshMonitor hat sie gerade erst gesendet (evtl. automatisch). Nochmal geht in {s} s.",
   "resend.readyAgain": "Nochmal senden ist wieder möglich.",
   "resend.notNeededHeard": "Nicht nötig: Ein Repeater hat die Nachricht schon weitergesendet.",
-  "resend.notNeededDelivered": "Nicht nötig: Die Nachricht ist schon zugestellt."
+  "resend.notNeededDelivered": "Nicht nötig: Die Nachricht ist schon zugestellt.",
+  "drawer.split": "Lange Nachrichten teilen: {state}",
+  "split.on": "Lange Nachrichten werden jetzt in bis zu {n} Teile mit Nummer (1/2) geteilt. Jeder Teil kostet Airtime.",
+  "split.off": "Lange Nachrichten werden nicht mehr geteilt.",
+  "split.count": "{n} Teile",
+  "split.countTitle": "Wird als {n} Nachrichten gesendet, je höchstens {max} Bytes",
+  "split.tooLong": "Auch geteilt zu lang (höchstens {n} Teile)",
+  "split.sending": "Sende {n} Teile nacheinander …",
+  "split.stopped": "Teil {i} von {n} ging nicht raus – der Rest steht wieder im Eingabefeld."
 }

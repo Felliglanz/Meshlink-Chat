@@ -1414,5 +1414,13 @@
   "resend.cooldown": "MeshMonitor just sent it (maybe automatically). You can resend in {s} s.",
   "resend.readyAgain": "Resending is possible again.",
   "resend.notNeededHeard": "Not needed: a repeater already relayed the message.",
-  "resend.notNeededDelivered": "Not needed: the message has already been delivered."
+  "resend.notNeededDelivered": "Not needed: the message has already been delivered.",
+  "drawer.split": "Split long messages: {state}",
+  "split.on": "Long messages are now split into up to {n} numbered parts (1/2). Each part costs airtime.",
+  "split.off": "Long messages are no longer split.",
+  "split.count": "{n} parts",
+  "split.countTitle": "Will be sent as {n} messages, each at most {max} bytes",
+  "split.tooLong": "Too long even when split (at most {n} parts)",
+  "split.sending": "Sending {n} parts one after another …",
+  "split.stopped": "Part {i} of {n} did not go out – the rest is back in the input field."
 }
