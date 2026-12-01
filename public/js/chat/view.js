@@ -31,6 +31,7 @@ export function renderChat() {
         <button class="jump hidden" id="jump" aria-label="${esc(T('chat.jump'))}">${ICON.down}</button>
         <footer class="composer-wrap">
           <div class="reply-bar hidden" id="reply-bar"></div>
+          <div class="split-bar hidden" id="split-bar" role="status" aria-live="polite"></div>
           <form class="composer" id="composer">
             ${key.startsWith('ch:') ? `<button type="button" class="scope-chip hidden" id="scope-chip" aria-label="${esc(T('chat.scopePick'))}"></button>` : ''}
             <button type="button" class="emoji-btn" id="emoji-btn" aria-label="${esc(T('chat.emoji'))}" title="${esc(T('chat.emoji'))}">${ICON.smile}</button>

@@ -110,6 +110,7 @@ export function setupComposer() {
     ta.focus();
   };
   requestAnimationFrame(autosize);
+  renderSplitBar();
 }
 
 export function updateCount() {
@@ -127,24 +128,85 @@ export function updateCount() {
   $('#send').disabled = !n || (n > max && !sp);
 }
 
-// Teile nacheinander senden: erst wenn MeshMonitor einen Teil angenommen hat, nach kurzer Pause der nächste
-// (sonst läuft die Warteschlange des Companions voll). Schlägt ein Teil fehl, bleibt der Rest im Eingabefeld.
-const PART_GAP_MS = 3000;
+// Teile nacheinander senden – der nächste erst, wenn der vorige angekommen ist:
+//  DM: ✓✓ zugestellt (MeshMonitor wiederholt eine DM ohne ACK selbst bis zu 4×; schickt man derweil schon den
+//      nächsten Teil, laufen die Aussendungen durcheinander und die ACKs gehen unter). Fehlgeschlagen = Stopp.
+//  Kanal: kein ACK – Ersatz ist das erste Echo eines Repeaters, danach kurz Luft für den Flood. Kein Echo in 30 s = Stopp.
+// Bei Stopp oder Abbrechen steht der Rest wieder im Eingabefeld. Über dem Eingabefeld zeigt eine Zeile den Stand.
+const CH_ECHO_WAIT_MS = 30000;
+const CH_AFTER_ECHO_MS = 5000;
+const DM_ACK_WAIT_MS = 180000;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let splitJob = null; // { conv, i, n, wait: 'ack'|'echo'|'send', cancel }
+
+export function renderSplitBar() {
+  const bar = $('#split-bar');
+  if (!bar) return;
+  const j = splitJob && splitJob.conv === S.conv ? splitJob : null;
+  bar.classList.toggle('hidden', !j);
+  if (!j) { bar.innerHTML = ''; return; }
+  const txt = j.wait === 'send' ? T('split.barSend', { i: j.i + 1, n: j.n })
+    : T(j.wait === 'ack' ? 'split.barAck' : 'split.barEcho', { i: j.i + 1, n: j.n, prev: j.i });
+  bar.innerHTML = `<span>${esc(txt)}</span><button type="button" class="pill" id="split-cancel">${esc(T('common.cancel'))}</button>`;
+  $('#split-cancel').onclick = () => { if (splitJob) splitJob.cancel = true; };
+}
+
+// Die echte Nachricht zu einem gesendeten Teil (die vorläufige Blase wird ersetzt, sobald MeshMonitor sie liefert)
+function findSent(text, conv, since) {
+  let hit = null;
+  for (const m of S.msgs.values()) {
+    if (m.id.startsWith('tmp-') || m.text !== text || convOf(m) !== conv || !isMine(m) || m.ts < since - 120000) continue;
+    if (!hit || m.ts > hit.ts) hit = m;
+  }
+  return hit;
+}
+// Warten, bis der Teil angekommen ist: true = weiter, sonst der Grund für den Stopp ('failed'|'noEcho'|'noAck'|'cancel')
+async function waitArrived(text, conv, dm, since) {
+  const limit = since + (dm ? DM_ACK_WAIT_MS : CH_ECHO_WAIT_MS);
+  while (Date.now() < limit) {
+    if (splitJob?.cancel) return 'cancel';
+    const m = findSent(text, conv, since);
+    if (dm) {
+      if (m?.state === 'delivered') return true;
+      if (m?.state === 'failed') return 'failed';
+    } else if (m && ((m.heard || []).length || (m.heardDirect || []).length)) {
+      for (let t = 0; t < CH_AFTER_ECHO_MS; t += 500) { if (splitJob?.cancel) return 'cancel'; await sleep(500); }
+      return true;
+    }
+    await sleep(1000);
+  }
+  return dm ? 'noAck' : 'noEcho';
+}
+
 async function sendParts(sp, replyId, conv) {
   const n = sp.parts.length;
-  toast(T('split.sending', { n }));
-  for (let i = 0; i < n; i++) {
-    if (i) await new Promise((r) => setTimeout(r, PART_GAP_MS));
+  const dm = conv.startsWith('dm:');
+  if (splitJob) { toast(T('split.busy')); restoreRest(conv, sp.raw.join(' ')); return; }
+  splitJob = { conv, i: 0, n, wait: 'send', cancel: false };
+  renderSplitBar();
+  let stop = null;
+  let i = 0;
+  for (; i < n; i++) {
+    splitJob.i = i; splitJob.wait = 'send'; renderSplitBar();
+    const since = Date.now();
     const ok = await sendText(sp.parts[i], i === 0 ? replyId : null, false, conv);
-    if (ok === false) {
-      const rest = sp.raw.slice(i).join(' ');
-      const ta = $('#input');
-      if (ta && S.conv === conv && !ta.value.trim()) { ta.value = rest; ta.dispatchEvent(new Event('input', { bubbles: true })); }
-      else save(`draft:${conv}`, rest);
-      toast(T('split.stopped', { i: i + 1, n }));
-      return;
-    }
+    if (ok === false) { stop = 'sendFailed'; break; }
+    if (i === n - 1) break;
+    splitJob.i = i + 1; splitJob.wait = dm ? 'ack' : 'echo'; renderSplitBar();
+    const r = await waitArrived(sp.parts[i], conv, dm, since);
+    if (r !== true) { stop = r; i++; break; }
   }
+  splitJob = null;
+  renderSplitBar();
+  if (!stop) return;
+  // sendFailed: dieser Teil ging nicht raus -> ab ihm; sonst kam der vorige nicht an -> ab dem nächsten
+  restoreRest(conv, sp.raw.slice(i).join(' '));
+  toast(T(`split.stop.${stop}`, { i: stop === 'sendFailed' ? i + 1 : i, n }));
+}
+function restoreRest(conv, rest) {
+  const ta = $('#input');
+  if (ta && S.conv === conv && !ta.value.trim()) { ta.value = rest; ta.dispatchEvent(new Event('input', { bubbles: true })); }
+  else save(`draft:${conv}`, rest);
 }
 
 function target(key) { return key.startsWith('dm:') ? { to: key.slice(3) } : { channel: Number(key.slice(3)) }; }

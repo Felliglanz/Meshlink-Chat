@@ -58,7 +58,9 @@ export function resendInfo(m) {
   const now = Date.now();
   if (now - m.ts > RESEND_MAX_AGE_MS) return null;
   if ((m.dm && m.state === 'delivered') || (m.heard || []).length > 0) return null; // MeshMonitor lehnt beides ab
-  const r = S.resends.get(m.id) || { n: 0, t: m.ts };
+  const own = S.resends.get(m.id) || { n: 0, t: m.ts };
+  // MeshMonitor zählt auch seine automatischen Wiederholungen – sein Stand gilt, wenn er höher ist
+  const r = { ...own, n: Math.max(own.n, m.mmResends || 0), t: Math.max(own.t, m.mmLastResend || 0) };
   if (r.n >= RESEND_MAX) return { state: 'max', tries: r.n };
   if (now - r.t < RESEND_COOLDOWN_MS || r.busy) return { state: 'wait', tries: r.n };
   return { state: 'ready', tries: r.n };
@@ -77,7 +79,7 @@ export async function resend(id) {
     const res = await api('/api/resend', { method: 'POST', body: { id } });
     r.n = res.resendCount ?? r.n + 1;
     r.at = Date.now();
-    toast(T('resend.done', { n: r.n, max: RESEND_MAX }));
+    toast(res.pending ? T('resend.pending') : T('resend.done', { n: r.n, max: RESEND_MAX }));
     setTimeout(scheduleRender, ECHO_WINDOW_MS + 500); // „…“ wieder zur Zahl werden lassen
   } catch (e) {
     if (e.code === 'RESEND_COOLDOWN') {
@@ -95,7 +97,7 @@ export async function resend(id) {
       toast(T(e.code === 'ALREADY_HEARD' ? 'resend.notNeededHeard' : 'resend.notNeededDelivered'));
       return;
     }
-    const why = { ALREADY_HEARD: T('resend.whyHeard'), ALREADY_DELIVERED: T('resend.whyDelivered'), RESEND_TOO_OLD: T('resend.whyOld'), MESSAGE_NOT_FOUND: T('resend.whyUnknown'), NOT_OWN_MESSAGE: T('resend.whyNotOwn') }[e.code];
+    const why = { RESEND_LIMIT: T('resend.whyLimit'), ALREADY_HEARD: T('resend.whyHeard'), ALREADY_DELIVERED: T('resend.whyDelivered'), RESEND_TOO_OLD: T('resend.whyOld'), MESSAGE_NOT_FOUND: T('resend.whyUnknown'), NOT_OWN_MESSAGE: T('resend.whyNotOwn') }[e.code];
     toast(e.status === 403 ? T('common.noSendPerm') : e.code === 'TX_DISABLED' ? T('common.txDisabled') : T('resend.failed', { why: why || e.message }));
     if (why) r.n = RESEND_MAX; // dauerhaft nicht möglich -> Knopf ausblenden
   }

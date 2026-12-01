@@ -516,6 +516,7 @@ if (process.env.MOCK_PROTO === 'meshcore') {
       if ((m.heardBy || []).length) return J(409, { success: false, error: 'A repeater already relayed this message', code: 'ALREADY_HEARD' });
       m.lastResendAt = Date.now();
       m.resends = (m.resends || 0) + 1;
+      m.resendCount = m.resends; // wie MeshMonitor im MeshCore-Teil (zählt auch automatische Wiederholungen)
       // Resend: gleiche Bytes wie das Original -> eigene Aussendung und Echos; dazu ein fremder Absender mit demselben Text (darf nicht zählen)
       if (m.channel >= 0) {
         grpPacket(m, 300, [], null); grpPacket(m, 1500, ['b46f'], 10); grpPacket(m, 2600, ['b46f', '7a7a'], -3.5);

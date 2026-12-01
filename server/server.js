@@ -296,6 +296,8 @@ const state = {
   dmEcho: new Map(), // msgId -> {mode, heard, direct} – gehörte Kopien einer eigenen DM, nach Flood/festem Weg getrennt (Paket-Log)
   dmRoute: new Map(), // msgId -> {hops, flood} – Weg einer zugestellten eigenen DM (Kontakt-Pfad nach dem ACK); null = schon versucht
   dmHeardDirty: new Set(),
+  resendMeta: new Map(), // eigene Nachricht -> { n, last }: Wiederholungen laut MeshMonitor (auch automatische)
+  resendDirty: new Set(),
   resendAt: new Map(), // msgId -> [Zeitpunkte der Resends] (öffnet jeweils ein neues Echo-Fenster)
   reactions: new Map(), // MeshCore: msgId -> {target, emoji} (aus /api/sources/…/meshcore/messages)
   scopes: new Map(), // MeshCore: msgId -> {name, code} – Scope/Region, mit der die Nachricht gesendet wurde
@@ -455,6 +457,7 @@ function buildMsg(raw) {
   if (rx) { m.reaction = true; m.emoji = rx.emoji; m.replyId = rx.target; }
   m.scope = state.scopes.get(m.id) || null;
   applyDelivery(m);
+  applyResendMeta(m);
   if (m.mine && m.dm) m.outRoute = state.dmRoute.get(m.id) || null;
   delete m.path; delete m.direct;
   if (!m.dm && m.channel != null && (m.channel < 0 || m.channel > 255)) return null;
@@ -528,6 +531,14 @@ async function pollMessages() {
     changed.push(e.msg);
   }
   state.chHeardDirty.clear();
+  // Wiederholungen laut MeshMonitor geändert (z. B. eigenes automatisches Nochmal-Senden)
+  for (const id of state.resendDirty) {
+    const e = state.msgs.get(id);
+    if (!e || seenNow.has(id) || !applyResendMeta(e.msg)) continue;
+    e.sig = JSON.stringify(e.msg);
+    changed.push(e.msg);
+  }
+  state.resendDirty.clear();
   // Speicher begrenzen
   if (state.msgs.size > cfg.historyLimit * 3) {
     const sorted = [...state.msgs.values()].sort((a, b) => a.msg.ts - b.msg.ts);
@@ -544,6 +555,7 @@ async function pollMessages() {
   if (state.reactions.size > 3000) for (const id of state.reactions.keys()) if (!state.msgs.has(id)) state.reactions.delete(id);
   if (state.scopes.size > 3000) for (const id of state.scopes.keys()) if (!state.msgs.has(id)) state.scopes.delete(id);
   if (state.delivery.size > 3000) for (const id of state.delivery.keys()) if (!state.msgs.has(id)) state.delivery.delete(id);
+  if (state.resendMeta.size > 3000) for (const id of state.resendMeta.keys()) if (!state.msgs.has(id)) state.resendMeta.delete(id);
   if (changed.length) broadcast('messages', changed);
 }
 
@@ -634,7 +646,9 @@ function adminJob(fn, T = mmErrT) {
     .catch((e) => {
       // Eigene Zeitgrenze abgelaufen (AbortSignal) oder MeshMonitor meldet 504/REQUEST_TIMEOUT: keine Antwort vom
       // Repeater in der Zeit – der Befehl kann trotzdem noch ankommen (Funk), also kein harter Fehler
-      const timeout = e.status === 504 || e.code === 'REQUEST_TIMEOUT' || e.name === 'TimeoutError' || e.name === 'AbortError';
+      // „404 No status received“ = der Repeater hat auf die Statusabfrage nicht geantwortet – auch nur keine Antwort
+      const timeout = e.status === 504 || e.code === 'REQUEST_TIMEOUT' || e.name === 'TimeoutError' || e.name === 'AbortError'
+        || (e.status === 404 && /no status received/i.test(e.message));
       if (timeout) console.log('[admin] Repeater hat nicht rechtzeitig geantwortet – kann noch ankommen, erst prüfen, dann nochmal');
       else console.error('[admin]', e.status || '', e.code || '', e.message);
       Object.assign(job, { state: 'error', error: e.status === 401 ? T('srv.tokenRejected') : timeout ? T('adm.timeout') : e.message, code: timeout ? 'CLI_TIMEOUT' : e.code || (e.status === 403 ? 'FORBIDDEN' : null) });
@@ -1742,6 +1756,15 @@ const EMOJI_ONLY = /^(?=.*(?:\p{Extended_Pictographic}|\p{Regional_Indicator}))(
 
 // MeshCore: Die v1-API meldet `delivered` nie als true. Das ACK steht nur im MeshCore-Teil als
 // deliveryStatus ('sent' | 'delivered' | 'failed', failed = alle Versuche ohne ACK) plus Laufzeit.
+// Wie oft MeshMonitor eine eigene Nachricht schon wiederholt hat und wann zuletzt: Danach richtet die App den Knopf
+// „Nochmal“ (Höchstzahl, 30 s Abstand) – auch wenn MeshMonitor selbst automatisch wiederholt hat.
+function applyResendMeta(m) {
+  const r = m.mine ? state.resendMeta.get(m.id) : null;
+  if (!r) return false;
+  const before = `${m.mmResends ?? ''}|${m.mmLastResend ?? ''}`;
+  m.mmResends = r.n; m.mmLastResend = r.last;
+  return before !== `${m.mmResends ?? ''}|${m.mmLastResend ?? ''}`;
+}
 function applyDelivery(m) {
   const d = m.mine && m.dm ? state.delivery.get(m.id) : null;
   if (!d) return false;
@@ -1942,6 +1965,11 @@ async function fetchReactions(full) {
         echoLog.set(id, { dm, list, at: Date.now() });
       }
     }
+    if (r.resendCount != null || r.lastResendAt != null) {
+      const v = { n: Math.max(0, Math.floor(Number(r.resendCount) || 0)), last: toMs(r.lastResendAt) || null };
+      const id = str(r.id); const old = state.resendMeta.get(id);
+      if (!old || old.n !== v.n || old.last !== v.last) { state.resendMeta.set(id, v); state.resendDirty.add(id); }
+    }
     const ds = str(r.deliveryStatus).toLowerCase();
     if (ds === 'delivered' || ds === 'failed' || ds === 'sent') {
       state.delivery.set(str(r.id), { state: ds, rtt: Number.isFinite(Number(r.roundTripMs)) && r.roundTripMs != null ? Math.round(Number(r.roundTripMs)) : null });
@@ -2018,7 +2046,7 @@ async function switchSource(id) {
   });
   state.myNames = new Set(cfg.myName ? [cfg.myName] : []);
   live.buf = []; live.seen.clear(); live.since = Date.now() - 5000; // Live-Pakete der alten Quelle nicht weiter zeigen
-  for (const c of [state.msgs, state.chHeard, state.chHeardDirty, state.channelKeys, state.otherNames, state.pkIndex, state.reactions, state.scopes, state.delivery, state.dmHeard, state.dmRoute, state.dmEcho, state.resendAt, state.read]) c.clear();
+  for (const c of [state.msgs, state.chHeard, state.chHeardDirty, state.channelKeys, state.otherNames, state.pkIndex, state.reactions, state.scopes, state.delivery, state.resendMeta, state.dmHeard, state.dmRoute, state.dmEcho, state.resendAt, state.read]) c.clear();
   await tick();
   broadcast('reset', { source: state.source });
   return state.source;
@@ -2587,11 +2615,20 @@ async function handleApi(req, res, url) {
     const id = str(b.id);
     if (!id || id.length > 128) return send(res, 400, { error: T('srv.badMessage') });
     try {
-      const r = unwrap(await mm(`${mcp()}/messages/${encodeURIComponent(id)}/resend`, { raw: true, method: 'POST', body: {} }));
+      const r = unwrap(await mm(`${mcp()}/messages/${encodeURIComponent(id)}/resend`, { raw: true, method: 'POST', body: {}, timeout: SEND_TIMEOUT_MS }));
       if (state.msgs.has(id)) state.resendAt.set(id, [...(state.resendAt.get(id) || []), Date.now()].slice(-5)); // neues Echo-Fenster
       setTimeout(() => schedule(0), 2500);
       return send(res, 200, { ok: true, resendCount: r?.resendCount ?? null });
-    } catch (e) { return mmError(res, e, T); }
+    } catch (e) {
+      // Wie beim Senden: keine Antwort in der Zeit heißt meist „läuft trotzdem“ – kein Fehler, nicht gleich nochmal
+      if (e.name === 'TimeoutError' || e.name === 'AbortError' || e.status === 504) {
+        console.log(`[resend] keine Antwort von MeshMonitor nach ${Math.round(SEND_TIMEOUT_MS / 1000)} s – vermutlich trotzdem wiederholt`);
+        if (state.msgs.has(id)) state.resendAt.set(id, [...(state.resendAt.get(id) || []), Date.now()].slice(-5));
+        setTimeout(() => schedule(0), 2500);
+        return send(res, 202, { ok: true, pending: true, resendCount: null });
+      }
+      return mmError(res, e, T);
+    }
   }
 
   // ---- Repeater-Verwaltung (REMOTE_ADMIN=1): alles über MeshMonitor (…/meshcore/admin/*), MeshLink speichert nichts.

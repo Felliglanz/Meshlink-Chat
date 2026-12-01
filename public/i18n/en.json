@@ -1422,5 +1422,15 @@
   "split.countTitle": "Will be sent as {n} messages, each at most {max} bytes",
   "split.tooLong": "Too long even when split (at most {n} parts)",
   "split.sending": "Sending {n} parts one after another …",
-  "split.stopped": "Part {i} of {n} did not go out – the rest is back in the input field."
+  "split.barSend": "Sending part {i} of {n} …",
+  "split.barAck": "Part {i}/{n} waits until part {prev} is delivered (✓✓) …",
+  "split.barEcho": "Part {i}/{n} waits until a repeater has relayed part {prev} …",
+  "split.busy": "Parts of another message are still being sent. The text is back in the input field.",
+  "split.stop.sendFailed": "Part {i} of {n} did not go out. The rest is back in the input field.",
+  "split.stop.failed": "Part {i} of {n} was not delivered (MeshMonitor tried several times). The remaining parts are back in the input field.",
+  "split.stop.noAck": "Part {i} of {n} is still not confirmed after 3 minutes. The remaining parts are back in the input field.",
+  "split.stop.noEcho": "No repeater relayed part {i} of {n} within 30 s. The remaining parts are back in the input field.",
+  "split.stop.cancel": "Cancelled after part {i} of {n}. The remaining parts are back in the input field.",
+  "resend.whyLimit": "MeshMonitor has already repeated it as often as allowed (including automatically)",
+  "resend.pending": "MeshMonitor is slow to answer – the resend is probably going out anyway."
 }
