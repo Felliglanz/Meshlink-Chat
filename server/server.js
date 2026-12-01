@@ -66,6 +66,7 @@ const i18n = require('./i18n');
 const settings = createSettings({ stateDir: process.env.STATE_DIRECTORY || null });
 const ENV_CFG = { pollMs: cfg.pollMs, idlePollMs: cfg.idlePollMs, historyLimit: cfg.historyLimit, sessionDays: cfg.sessionDays, myName: cfg.myName,
   myNodeId: cfg.myNodeId, sourceId: cfg.sourceId, trustProxy: cfg.trustProxy, pushHosts: process.env.PUSH_HOSTS || '', remoteAdmin: cfg.remoteAdmin };
+const floodContacts = () => settings.values().floodContacts || [];
 function applySettings() {
   const v = settings.values();
   for (const k of ['pollMs', 'idlePollMs', 'historyLimit', 'sessionDays', 'myName', 'myNodeId', 'sourceId', 'trustProxy', 'pushHosts']) cfg[k] = v[k] !== undefined ? v[k] : ENV_CFG[k];
@@ -437,7 +438,7 @@ async function refreshMeta() {
 
 function metaPayload() {
   const mp = posOf(nodeById(state.me) || state.nodes.find((n) => n.local));
-  return { version: VERSION, appVersion: APP_VERSION, mmVersion: state.mmVersion || null, caps: msgCaps(), admin: cfg.remoteAdmin, mePos: mp, sources: state.sources, source: state.source, me: state.me, myNames: [...state.myNames], otherNames: [...state.otherNames], otherSources: state.otherSources, nodes: state.nodes.map(({ lat, lon, ...n }) => n), channels: state.channels };
+  return { version: VERSION, appVersion: APP_VERSION, mmVersion: state.mmVersion || null, caps: msgCaps(), admin: cfg.remoteAdmin, mePos: mp, sources: state.sources, source: state.source, me: state.me, myNames: [...state.myNames], otherNames: [...state.otherNames], otherSources: state.otherSources, nodes: state.nodes.map(({ lat, lon, ...n }) => n), channels: state.channels, floodContacts: floodContacts() };
 }
 
 // Rohe Nachricht von MeshMonitor -> Nachricht für die App (eigene erkannt, Weg, Reaktion, Scope).
@@ -721,6 +722,45 @@ function nodeByName(name) {
   return c.length === 1 ? c[0] : null;
 }
 const posOf = (n) => (n && n.lat != null && n.lon != null ? [n.lat, n.lon] : null);
+
+// ---- Weg für eine DM (MeshCore): per Flood, wenn der gespeicherte Weg vermutlich nicht mehr stimmt.
+// MeshMonitor versucht eine DM ohne ACK erst 3× über den gespeicherten Weg, dann per Flood – bei einem veralteten
+// Weg kostet das Zeit und Airtime. Darum vor dem Senden den Weg zurücksetzen (Companion sendet dann per Flood und
+// lernt aus dem ACK den frischen Weg), wenn
+//  - der Kontakt auf der Flood-Liste steht (☰ Kontakt → „Immer per Flood“), oder
+//  - in den letzten 2 Std. keine DM an ihn zugestellt wurde (✓✓) – der Weg ist dann alt.
+// Kurz nach einem Zurücksetzen nicht noch einmal (der Weg ist bis zum nächsten ACK ohnehin leer).
+const DM_PATH_FRESH_MS = 2 * 3600000;
+const PATH_RESET_PAUSE_MS = 2 * 60000;
+const pathResetAt = new Map(); // pk -> Zeitpunkt
+function lastDeliveredDm(pk) {
+  let t = 0;
+  for (const { msg } of state.msgs.values()) {
+    if (!msg.mine || !msg.dm || pkOf(msg.to) !== pk || msg.ts <= t) continue;
+    if (state.delivery.get(msg.id)?.state === 'delivered') t = msg.ts;
+  }
+  return t;
+}
+// -> null (Weg bleibt) oder 'list' | 'old' (Weg zurückgesetzt)
+async function prepareDmPath(pk) {
+  if (!pk) return null;
+  const always = floodContacts().includes(pk);
+  const fresh = Date.now() - lastDeliveredDm(pk) < DM_PATH_FRESH_MS;
+  if (!always && fresh) return null;
+  if (!always && Date.now() - (pathResetAt.get(pk) || 0) < PATH_RESET_PAUSE_MS) return null;
+  try {
+    await mm(`/api/sources/${encodeURIComponent(state.source.id)}/meshcore/contacts/${pk}/reset-path`, { raw: true, method: 'POST', body: {}, timeout: 20000 });
+    pathResetAt.set(pk, Date.now());
+    if (pathResetAt.size > 500) pathResetAt.delete(pathResetAt.keys().next().value);
+    const name = nodeById(`mc:${pk}`)?.long || pk.slice(0, 8);
+    console.log(`[dm] ${name}: per Flood – ${always ? 'steht auf der Flood-Liste' : 'Weg älter als 2 Std. (keine zugestellte DM)'}`);
+    return always ? 'list' : 'old';
+  } catch (e) {
+    // Ohne Zurücksetzen trotzdem senden (MeshMonitor fällt notfalls selbst auf Flood zurück)
+    console.log(`[dm] Weg zurücksetzen ging nicht (${e.status || e.message}) – sende über den gespeicherten Weg`);
+    return null;
+  }
+}
 
 const SEND_TIMEOUT_MS = Number(process.env.SEND_TIMEOUT_MS) || 60000; // nur für Tests änderbar
 const mmErrT = i18n.translator(i18n.DEFAULT);
@@ -2305,20 +2345,22 @@ async function handleApi(req, res, url) {
     // Scope nur für diese Nachricht ('' = ausdrücklich ohne Scope); nur Kanal-Nachrichten
     if (!b.to && typeof b.scope === 'string' && b.scope.length <= 63) body.scope = b.scope.replace(/[^0-9A-Za-z-]/g, '');
     if (state.source.protocol === 'meshcore') { delete body.replyId; delete body.emoji; }
+    let flood = null;
+    if (b.to && state.source.protocol === 'meshcore') flood = await prepareDmPath(pkOf(b.to));
     try {
       // MeshMonitor antwortet erst, wenn der Companion die Nachricht angenommen hat – ist das Gerät beschäftigt
       // (Repeater-Anmeldung, Warteschlange), dauert das. Darum großzügig warten.
       const r = unwrap(await mm(`${sp()}/messages`, { method: 'POST', body, timeout: SEND_TIMEOUT_MS }));
       setTimeout(() => schedule(0), 300);
       setTimeout(() => schedule(0), 2500);
-      return send(res, 200, { ok: true, id: r?.messageId ?? r?.id ?? null, result: r });
+      return send(res, 200, { ok: true, id: r?.messageId ?? r?.id ?? null, result: r, flood });
     } catch (e) {
       // Keine Antwort in der Zeit heißt nicht „nicht gesendet“: oft ist sie längst draußen. Die App prüft dann,
       // ob sie in MeshMonitor auftaucht, statt einen Fehler zu melden (sonst sendet man sie doppelt).
       if (e.name === 'TimeoutError' || e.name === 'AbortError' || e.status === 504) {
         console.log(`[send] keine Antwort von MeshMonitor nach ${Math.round(SEND_TIMEOUT_MS / 1000)} s – vermutlich trotzdem gesendet, die App prüft nach`);
         for (const ms of [500, 3000, 8000, 20000]) setTimeout(() => schedule(0), ms);
-        return send(res, 202, { ok: true, pending: true, id: null });
+        return send(res, 202, { ok: true, pending: true, id: null, flood });
       }
       console.error('[send]', e.status || '', e.message, JSON.stringify(e.body || {}).slice(0, 500));
       return send(res, e.status && e.status < 500 ? e.status : 502, { error: e.message, code: e.code });
@@ -2342,7 +2384,7 @@ async function handleApi(req, res, url) {
   // MeshCore-Funktionen der MeshMonitor-REST-API (/api/sources/…/meshcore, gleicher Token)
   const mcp = () => `/api/sources/${encodeURIComponent(state.source.id)}/meshcore`;
   // Diese Funktionen gibt es nur bei MeshCore (Kontakt-Schlüssel, MeshCore-Teil der API) – bei Meshtastic klar ablehnen
-  const MC_ONLY = ['/api/advert', '/api/node/ping', '/api/node/reset-path', '/api/node/discover-path', '/api/node/contact',
+  const MC_ONLY = ['/api/advert', '/api/node/ping', '/api/node/flood', '/api/node/reset-path', '/api/node/discover-path', '/api/node/contact',
     '/api/node/neighbours', '/api/node/favorite', '/api/rooms/login', '/api/rooms/posts', '/api/rooms/post', '/api/react', '/api/resend'];
   if (MC_ONLY.includes(p) && state.source && state.source.protocol !== 'meshcore') return send(res, 400, { error: T('srv.mcOnly') });
   if (p === '/api/scopes' && req.method === 'GET') {
@@ -2445,11 +2487,23 @@ async function handleApi(req, res, url) {
     if (!pk || !state.source) return send(res, 400, { error: T('srv.unknownNode') });
     try { return send(res, 200, { ok: true, ...(unwrap(await mm(`${mcp()}/contacts/${pk}/ping`, { raw: true, method: 'POST', body: {}, timeout: 45000 })) || {}) }); } catch (e) { return mmError(res, e, T); }
   }
+  // Flood-Liste: DMs an diesen Kontakt immer per Flood (gilt für alle Geräte, liegt in den Einstellungen)
+  if (p === '/api/node/flood' && req.method === 'POST') {
+    const b = await readBody(req);
+    const pk = pkOf(b.id);
+    if (!pk) return send(res, 400, { error: T('srv.unknownNode') });
+    const list = floodContacts().filter((x) => x !== pk);
+    if (b.on === true) list.push(pk);
+    const persistent = settings.update({ floodContacts: list.length ? list : null });
+    broadcast('meta', metaPayload());
+    return send(res, 200, { ok: true, floodContacts: floodContacts(), persistent });
+  }
   if ((p === '/api/node/reset-path' || p === '/api/node/discover-path') && req.method === 'POST') {
     const { pk } = await pkFromBody();
     if (!pk || !state.source) return send(res, 400, { error: T('srv.unknownNode') });
     try {
       const r = unwrap(await mm(`${mcp()}/contacts/${pk}/${p.endsWith('reset-path') ? 'reset-path' : 'discover-path'}`, { raw: true, method: 'POST', body: {}, timeout: 30000 }));
+      if (p.endsWith('reset-path')) pathResetAt.set(pk, Date.now());
       contactCache.at = 0;
       return send(res, 200, { ok: true, waitMs: Number(r?.suggestedTimeoutMs ?? r?.discoveryTimeoutMs) || null });
     } catch (e) { return mmError(res, e, T); }

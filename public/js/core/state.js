@@ -15,6 +15,7 @@ export const S = {
   me: '', source: null, nodes: new Map(), channels: [],
   msgs: new Map(), byPacket: new Map(), names: new Map(), myNames: new Set(), otherNames: new Set(), otherSources: [],
   extraOwn: new Set(load('extraOwn', [])),
+  floodContacts: new Set(), // Kontakte (Schlüssel), an die DMs immer per Flood gehen – vom Server
   splitLong: load('splitLong', false) === true, // lange Nachrichten in Teile zerlegen (je Gerät, Standard aus)
   expanded: new Set(),
   connected: false, error: null, sse: false,

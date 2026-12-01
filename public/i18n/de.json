@@ -1432,5 +1432,9 @@
   "split.stop.noEcho": "Kein Repeater hat Teil {i} von {n} in 30 s weitergesendet. Die restlichen Teile stehen wieder im Eingabefeld.",
   "split.stop.cancel": "Abgebrochen nach Teil {i} von {n}. Die restlichen Teile stehen wieder im Eingabefeld.",
   "resend.whyLimit": "MeshMonitor hat sie schon so oft wiederholt, wie es erlaubt (auch automatisch)",
-  "resend.pending": "MeshMonitor antwortet langsam – die Wiederholung läuft vermutlich trotzdem."
+  "resend.pending": "MeshMonitor antwortet langsam – die Wiederholung läuft vermutlich trotzdem.",
+  "node.floodAlways": "DMs immer per Flood",
+  "node.floodAlwaysNote": "Für Kontakte mit wechselndem Weg. Kostet mehr Airtime: Jeder Repeater in Reichweite sendet die DM weiter. Sonst geht nur die erste DM nach 2 Std. Pause per Flood.",
+  "node.floodOn": "DMs an diesen Kontakt gehen jetzt immer per Flood (auf allen Geräten).",
+  "node.floodOff": "DMs an diesen Kontakt nehmen wieder den gelernten Weg."
 }

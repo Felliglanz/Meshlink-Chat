@@ -5,7 +5,7 @@ import { $, ago, dayLabel, dur, esc, fmtKm, fmtNum, hm, nf } from '../core/util.
 import { load, S, save } from '../core/state.js';
 import { api } from '../core/api.js';
 import { ICON, ic } from '../core/icons.js';
-import { permHint } from '../ui.js';
+import { permHint, toast } from '../ui.js';
 import { node } from '../data.js';
 import { go } from '../nav.js';
 import { canDm, favAvatar, toggleFav, typeOf } from './contacts.js';
@@ -148,6 +148,7 @@ function renderNodeBody() {
     <section class="card">
       <div class="card-head"><b>${T('node.connection')}</b></div>
       <div class="info-row"><span>${T('node.storedPath')}</span><b>${ni.contact == null ? T('common.loading') : !ni.contact.known ? T('node.noContact') : ni.contact.flood ? T('node.noPathFlood') : ni.contact.hops.length ? esc(ni.contact.hops.map((h) => h.name || `#${h.hash}`).join(' › ')) : T('common.direct')}</b></div>
+      ${ni.contact?.known && canDm(node(ni.id) || { id: ni.id }) ? (() => { const on = S.floodContacts.has(ni.id.replace(/^mc:/, '').toLowerCase()); return `<div class="info-row flood-row"><span>${T('node.floodAlways')}<small>${T('node.floodAlwaysNote')}</small></span><button class="set-toggle ${on ? 'on' : ''}" data-na="flood" role="switch" aria-checked="${on}" aria-label="${esc(T('node.floodAlways'))}" ${ni.busy ? 'disabled' : ''}><i></i></button></div>`; })() : ''}
       <div class="node-actions">
         <button class="pill" data-na="ping" ${ni.busy ? 'disabled' : ''}>${ic('signal')}${ni.busy === 'ping' ? T('node.pinging') : T('node.ping')}</button>
         <button class="pill" data-na="reset" ${ni.busy ? 'disabled' : ''}>${ic('undo')}${ni.busy === 'reset' ? T('node.resetting') : T('node.reset')}</button>
@@ -387,6 +388,16 @@ async function onNodeClick(e) {
       const r = await api('/api/node/ping', { method: 'POST', body: { id: ni.id } });
       ni.msg.conn = { text: `${T('node.pingOk', { rtt: r.rttMs != null ? `${Math.round(r.rttMs)} ms` : '?' })}${r.snrToTarget != null ? ` · ${T('node.snrOut', { v: r.snrToTarget })}` : ''}${r.snrFromTarget != null ? ` / ${T('node.snrBack', { v: r.snrFromTarget })}` : ''} – ${T('node.inRange')}` };
     });
+    return;
+  }
+  if (act === 'flood') {
+    const on = !b.classList.contains('on');
+    try {
+      const r = await api('/api/node/flood', { method: 'POST', body: { id: ni.id, on } });
+      S.floodContacts = new Set(r.floodContacts);
+      toast(T(on ? 'node.floodOn' : 'node.floodOff'));
+    } catch (err) { toast(permHint(err, '')); }
+    if (S.view === 'node') renderNodeBody();
     return;
   }
   if (act === 'reset') {

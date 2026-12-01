@@ -107,6 +107,7 @@ export function applyMeta(meta) {
   if ('mePos' in meta) S.mePos = meta.mePos;
   if (meta.version) S.version = meta.version;
   if (meta.caps) { S.caps = meta.caps; updateCount(); }
+  if (Array.isArray(meta.floodContacts)) S.floodContacts = new Set(meta.floodContacts);
   if ('admin' in meta) S.admin = Boolean(meta.admin);
   scheduleRender();
 }

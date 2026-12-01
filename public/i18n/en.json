@@ -1432,5 +1432,9 @@
   "split.stop.noEcho": "No repeater relayed part {i} of {n} within 30 s. The remaining parts are back in the input field.",
   "split.stop.cancel": "Cancelled after part {i} of {n}. The remaining parts are back in the input field.",
   "resend.whyLimit": "MeshMonitor has already repeated it as often as allowed (including automatically)",
-  "resend.pending": "MeshMonitor is slow to answer – the resend is probably going out anyway."
+  "resend.pending": "MeshMonitor is slow to answer – the resend is probably going out anyway.",
+  "node.floodAlways": "Always send DMs by flood",
+  "node.floodAlwaysNote": "For contacts whose route keeps changing. Costs more airtime: every repeater in range relays the DM. Otherwise only the first DM after a 2 h pause goes by flood.",
+  "node.floodOn": "DMs to this contact now always go by flood (on all devices).",
+  "node.floodOff": "DMs to this contact use the learned route again."
 }

@@ -171,3 +171,41 @@ test('Server: langsames Senden und Nochmal-Sperre sind keine Fehler', async (t) 
   assert.strictEqual(log.split('Kanal-Endpunkt keinen Kanal frei').length - 1, 1, log);
   assert.ok(!/\[send\].*abort|\[mm\].*RESEND_COOLDOWN|\[stats\]/.test(log), log);
 });
+
+// DM-Weg: nach langer Pause erst per Flood (Weg zurücksetzen), danach über den gelernten Weg; Flood-Liste immer
+test('Server: alter DM-Weg wird vorher zurückgesetzt, Flood-Liste gilt immer', async (t) => {
+  const mockPort = await freePort();
+  const mock = spawn(process.execPath, [path.join(__dirname, '..', 'scripts', 'mock-meshmonitor.js')], {
+    env: { PATH: process.env.PATH, MOCK_PROTO: 'meshcore', MOCK_PORT: String(mockPort), MOCK_LIVE: '0', MOCK_INTERVAL: '3600000' },
+    stdio: ['ignore', 'pipe', 'ignore'],
+  });
+  let mlog = ''; mock.stdout.on('data', (d) => { mlog += d; });
+  t.after(() => mock.kill());
+  for (let i = 0; i < 100; i++) { try { await fetch(`http://127.0.0.1:${mockPort}/api/health`); break; } catch { await new Promise((r) => setTimeout(r, 100)); } }
+  const s = await start({ MM_URL: `http://127.0.0.1:${mockPort}`, MM_TOKEN: 'mm_v1_test', POLL_MS: '1000' });
+  t.after(() => s.proc.kill());
+  const cookie = ((await login(s, 'richtig-1234')).headers.get('set-cookie') || '').split(';')[0];
+  const post = (p, body) => fetch(s.url(p), { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: s.url(''), Cookie: cookie }, body: JSON.stringify(body) });
+  const meta = await (await fetch(s.url('/api/bootstrap'), { headers: { Cookie: cookie } })).json();
+  const r2 = meta.nodes.find((n) => n.long === 'R2-D2').id;
+
+  const first = await (await post('/api/send', { text: 'Hallo nach Pause', to: r2 })).json();
+  assert.strictEqual(first.flood, 'old', 'keine zugestellte DM in 2 Std. -> per Flood');
+  // ACK abwarten (Mock: nach 4 s zugestellt), dann ist der Weg frisch
+  for (let i = 0; i < 40 && !/R2-D2: per Flood/.test(s.log()); i++) await new Promise((r) => setTimeout(r, 100));
+  let second;
+  for (let i = 0; i < 20; i++) {
+    await new Promise((r) => setTimeout(r, 1000));
+    const msgs = (await (await fetch(s.url('/api/bootstrap'), { headers: { Cookie: cookie } })).json()).messages;
+    if (msgs.some((m) => m.id === first.id && m.state === 'delivered')) { second = await (await post('/api/send', { text: 'Gleich hinterher', to: r2 })).json(); break; }
+  }
+  assert.ok(second, 'erste DM wurde zugestellt');
+  assert.strictEqual(second.flood, null, 'frischer Weg -> kein Flood');
+
+  const on = await (await post('/api/node/flood', { id: r2, on: true })).json();
+  assert.deepStrictEqual(on.floodContacts, [r2.replace(/^mc:/, '')]);
+  assert.strictEqual((await (await post('/api/send', { text: 'Immer Flood', to: r2 })).json()).flood, 'list');
+  assert.strictEqual((await (await post('/api/send', { text: 'Wieder Flood', to: r2 })).json()).flood, 'list', 'auch direkt danach');
+  assert.deepStrictEqual((await (await post('/api/node/flood', { id: r2, on: false })).json()).floodContacts, []);
+  assert.ok(mlog.includes('reset') || s.log().includes('per Flood'), 'Weg wurde über MeshMonitor zurückgesetzt');
+});

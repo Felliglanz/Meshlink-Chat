@@ -30,6 +30,9 @@ const FIELDS = {
     return list.every((x) => HOST_RE.test(x) && x.length <= 120) ? list.join(',') : undefined;
   },
   remoteAdminOff: (v) => (typeof v === 'boolean' ? v : undefined), // Repeater-Verwaltung abschalten (einschalten nur in der .env)
+  // Kontakte (öffentliche Schlüssel), an die DMs immer per Flood gehen (Weg vor jeder DM zurücksetzen)
+  floodContacts: (v) => (Array.isArray(v) && v.length <= 500 && v.every((x) => typeof x === 'string' && /^[0-9a-f]{64}$/i.test(x))
+    ? [...new Set(v.map((x) => x.toLowerCase()))] : undefined),
 };
 function int(v, lo, hi) {
   const n = Number(v);
