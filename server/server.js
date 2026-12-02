@@ -61,6 +61,7 @@ const cfg = {
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const { createPush } = require('./push');
 const { createSettings } = require('./settings');
+const fx = require('./forensics');
 const i18n = require('./i18n');
 // Einstellungen aus der App (☰ → Server-Einstellungen) gelten vor der .env, aber nur für freigegebene Werte
 const settings = createSettings({ stateDir: process.env.STATE_DIRECTORY || null });
@@ -1052,19 +1053,34 @@ async function packetLogStart() {
 const PACKET_PAGES_MAX = 100; // 100.000 Pakete je Zählung
 const packetAccs = new Map(); // key -> {acc, live, lastTs, recent: Map(id->ts), at, busy, truncated}
 
-async function packetStats(from, to, starts, radio = null) {
+// Scope-Namen, gegen die die Forensik die Scope-Kennung der Pakete prüft: gespeicherte Regionen, Standard-Scope und
+// alle Scope-Namen, die MeshMonitor an Nachrichten gemeldet hat (5 Min. gemerkt)
+let scopeNameCache = { key: '', at: 0, names: [] };
+async function scopeCandidates() {
+  if (scopeNameCache.key === state.source.id && Date.now() - scopeNameCache.at < 300000) return scopeNameCache.names;
+  const [def, reg] = await Promise.allSettled([mm(`${mcPath()}/config/default-scope`, { raw: true }), mm(`${mcPath()}/saved-regions`, { raw: true })]);
+  const names = [];
+  if (def.status === 'fulfilled' && typeof def.value?.scope === 'string') names.push(def.value.scope);
+  if (reg.status === 'fulfilled' && Array.isArray(reg.value?.regions)) for (const r of reg.value.regions) names.push(str(r?.name));
+  for (const sc of state.scopes.values()) if (sc?.name) names.push(sc.name);
+  scopeNameCache = { key: state.source.id, at: Date.now(), names: [...new Set(names.map((n) => n.trim()).filter(Boolean))].slice(0, 40) };
+  return scopeNameCache.names;
+}
+
+async function packetStats(from, to, starts, radio = null, tzMin = 0) {
   const live = to >= Date.now() - 60000;
-  const key = `${state.source.id}|${from}|${live ? 'live' : to}|${starts.join(',')}|${radio ? Object.values(radio).join(',') : '-'}`;
+  const key = `${state.source.id}|${from}|${live ? 'live' : to}|${starts.join(',')}|${radio ? Object.values(radio).join(',') : '-'}|${tzMin}`;
   let e = packetAccs.get(key);
   if (e && !live && Date.now() - e.at > 600000) { packetAccs.delete(key); e = null; }
   if (!e) {
-    e = { acc: Object.assign(newPacketAcc(starts.length), { radio }), live, lastTs: 0, recent: new Map(), at: Date.now(), busy: null, truncated: false };
+    e = { acc: Object.assign(newPacketAcc(starts.length), { radio, fx: fx.newForensics(starts.length, tzMin) }), live, lastTs: 0, recent: new Map(), at: Date.now(), busy: null, truncated: false };
     packetAccs.set(key, e);
     while (packetAccs.size > 3) packetAccs.delete(packetAccs.keys().next().value);
   } else if (!live) return e;
   if (e.busy) { await e.busy; return e; }
   e.busy = (async () => {
     const me = posOf(nodeById(state.me));
+    const scopeOf = fx.scopeMatcher(await scopeCandidates().catch(() => []));
     const first = !e.lastTs;
     let list;
     if (first) {
@@ -1089,6 +1105,7 @@ async function packetStats(from, to, starts, radio = null) {
       if (live) e.recent.set(p.id, t);
       if (t > e.lastTs && t < Date.now() + 60000) e.lastTs = t;
       addPacket(e.acc, p, t, starts, me);
+      fx.addForensics(e.acc.fx, p, t, bucketOf(starts, t), scopeOf);
     }
     if (!e.lastTs) e.lastTs = from + 1; // leer: beim nächsten Mal nur noch Neues
     // Doppelt-Schutz braucht nur die IDs am Rand des letzten Abrufs
@@ -1105,7 +1122,7 @@ function newMsgAgg(starts) {
   return {
     total: 0, channel: 0, dm: 0, mine: 0, received: 0, mentions: 0, reactions: 0,
     perBucket: Array(starts.length).fill(0), truncated: false,
-    chans: new Map(), senders: new Map(), emojis: new Map(), scopes: new Map(), hashBytes: new Map(), far: new Map(),
+    chans: new Map(), chanBucket: new Map(), senders: new Map(), emojis: new Map(), scopes: new Map(), hashBytes: new Map(), far: new Map(),
     hopSum: 0, hopN: 0, direct: 0, longest: null, longText: null, scopeKnown: 0,
     dmOut: 0, dmOk: 0, dmFail: 0, rttSum: 0, rttN: 0, reach: [], ownBytes: [],
   };
@@ -1115,7 +1132,11 @@ function addMsg(g, m, starts, me) {
   if (m.reaction) { g.reactions++; if (m.emoji) bump(g.emojis, m.emoji); return; }
   g.total++;
   g.perBucket[bucketOf(starts, m.ts)]++;
-  if (m.dm) g.dm++; else { g.channel++; bump(g.chans, m.channel); }
+  if (m.dm) g.dm++; else {
+    g.channel++; bump(g.chans, m.channel);
+    if (!g.chanBucket.has(m.channel) && g.chanBucket.size < 64) g.chanBucket.set(m.channel, Array(starts.length).fill(0));
+    const cb = g.chanBucket.get(m.channel); if (cb) cb[bucketOf(starts, m.ts)]++;
+  }
   if (m.scope) g.scopeKnown++;
   if (m.scope?.name) bump(g.scopes, `🔒 ${m.scope.name}`);
   else if (m.scope?.code > 0) bump(g.scopes, `🔒 #${m.scope.code.toString(16)}`);
@@ -1179,7 +1200,7 @@ function finishMsgAgg(g, starts, reactionsKnown) {
     total: g.total, channel: g.channel, dm: g.dm, mine: g.mine, received: g.received, mentions: g.mentions,
     reactions: reactionsKnown ? g.reactions : null, perBucket: g.perBucket, truncated: g.truncated,
     senders: g.senders.size,
-    channels: top(g.chans, 8).map(([index, n]) => ({ index, name: state.channels.find((c) => c.index === index)?.name || '', n })),
+    channels: top(g.chans, 8).map(([index, n]) => ({ index, name: state.channels.find((c) => c.index === index)?.name || '', n, bucket: g.chanBucket.get(index) || null })),
     topSenders: top(g.senders, 8).map(([name, n]) => ({ name, n })),
     emojis: reactionsKnown ? top(g.emojis, 8).map(([e, n]) => ({ e, n })) : [],
     scopes: top(g.scopes, 6).map(([label, n]) => ({ label, n })),
@@ -1697,7 +1718,7 @@ async function rangeStats(q) {
   if (state.source.protocol === 'meshcore') {
     try {
       const start = await packetLogStart().catch(() => null);
-      const e = await packetStats(from, to, starts, radio);
+      const e = await packetStats(from, to, starts, radio, tzOf(q));
       const a = e.acc;
       // Derselbe Repeater taucht je nach Hash-Größe als "b4" und "b46f" auf -> über den erkannten Node zusammenfassen
       const ranked = (map, snrMap) => {
@@ -1714,6 +1735,7 @@ async function rangeStats(q) {
         return [...merged.values()].sort((x, y) => y.n - x.n).slice(0, 6);
       };
       packets = {
+        fx: forensicsOut(a.fx, Math.max(from, a.oldest ?? from), to), // aktive Stunden ab dem ältesten Paket (Log reicht evtl. nicht zurück)
         // Ab wann hat MeshMonitor überhaupt Pakete für diesen Zeitraum? (null = ab Beginn des Zeitraums)
         coverageFrom: start && start > from + 60000 ? start : null,
         total: a.total, bytes: a.bytes, perBucket: a.perBucket, truncated: e.truncated,
@@ -1748,6 +1770,83 @@ async function rangeStats(q) {
     newNodes = { n: fresh.length, list: fresh.slice(0, 10).map((n) => ({ id: n.id, name: n.long || n.short || n.id.slice(3, 11), type: n.type, at: n.firstHeard, pos: Boolean(posOf(n)) })) };
   }
   return { from, to, starts, generated: now, source: state.source.name, msgs, packets, nodes, newNodes, airtime, radio };
+}
+
+// ---------------------------------------------------------------- Forensik-Ausgabe
+const tzOf = (q) => { const v = Math.round(Number(q.get('tz'))); return Number.isFinite(v) && Math.abs(v) <= 840 ? v : 0; };
+// Kennung (1–3 Byte oder voller Schlüssel) -> { hash, name, id, cands }: Name nur, wenn genau ein Node passt
+function hashLabel(h) {
+  const k = str(h).toLowerCase();
+  const full = k.length === 64 ? nodeById(`mc:${k}`) : null;
+  const n = full || nodeForHash(k);
+  const cands = full ? 1 : state.nodes.filter((x) => x.id.startsWith('mc:') && x.id.slice(3).toLowerCase().startsWith(k)).length;
+  return { hash: k.length === 64 ? k.slice(0, 8) : k, name: n ? n.long || n.short || null : nameForHash(k), id: n?.id || null, cands };
+}
+const topL = (map, n = 6) => top(map, n).map(([h, c]) => ({ ...hashLabel(h), n: c }));
+const scopeRows = (map) => top(map, 6).map(([s, n]) => ({ scope: s, n })); // '' = ohne Scope, '?' = unbekannter Scope
+// Bekannte Kanäle: Hash -> Name (aus den Schlüsseln des Companions)
+function knownChannelHashes() {
+  const m = new Map();
+  for (const [idx, hex] of state.channelKeys) {
+    if (!/^[0-9a-f]{32}$/i.test(hex)) continue;
+    const h = fx.channelHashOf(Buffer.from(hex, 'hex'));
+    const name = state.channels.find((c) => c.index === idx)?.name || `#${idx}`;
+    m.set(h, [...(m.get(h) || []), { index: idx, name }]);
+  }
+  return m;
+}
+// Gefundene Namen fremder Hashtag-Kanäle (nur im Speicher; Hash -> Name), damit die App sie nicht neu prüfen muss
+const guessedNames = new Map();
+function forensicsOut(f, from, to) {
+  if (!f || !f.decoded) return null;
+  const copies = fx.finishCopies(f);
+  const known = knownChannelHashes();
+  const types = [...f.types].map(([name, x]) => ({
+    name, n: x.n, uniq: x.uniq, bucket: x.bucket, hops: x.n ? x.hopSum / x.n : 0, bytes: x.uniq ? Math.round(x.bytes / x.uniq) : 0,
+    routes: top(x.routes, 4).map(([r, n]) => ({ r, n })), src: topL(x.src, 5), dst: topL(x.dst, 5),
+    pairs: top(x.pairs, 5).map(([k, n]) => { const [a, b] = k.split('>'); return { src: hashLabel(a), dst: hashLabel(b), n }; }),
+  })).sort((a, b) => b.n - a.n);
+  const chans = [...f.chans.values()].map((c) => {
+    const mine = c.decrypted > 0;
+    const twins = known.get(c.hash) || [];
+    const r = fx.rhythm(c.times);
+    let guess = guessedNames.get(c.hash) || null;
+    if (!mine && !guess && c.samples.length) {
+      const hit = fx.verifyNames(c.samples, fx.COMMON_TAGS)[0];
+      if (hit) { guess = hit.name; guessedNames.set(c.hash, guess); if (guessedNames.size > 300) guessedNames.delete(guessedNames.keys().next().value); }
+    }
+    const sizes = top(c.sizes, 3).map(([b, n]) => ({ b, n }));
+    const sample = guess && c.samples.length ? fx.tryGroupText(c.samples[c.samples.length - 1], fx.hashtagSecret(guess)) : null;
+    return {
+      hash: c.hash, mine, name: mine ? (twins[0]?.name || null) : null, index: mine ? (twins[0]?.index ?? null) : null, twins: mine ? [] : twins.map((t) => t.name), guess, preview: sample ? sample.text.slice(0, 160) : null,
+      n: c.n, rx: c.rx, data: c.data, bucket: c.bucket, hours: c.hours, scopes: scopeRows(c.scopes),
+      firstHop: topL(c.firstHop, 5), lastHop: topL(c.lastHop, 5), direct: c.direct, hops: c.rx ? c.hopSum / c.rx : 0,
+      sizes, sameSize: c.n >= 6 && sizes[0] ? sizes[0].n / c.n : 0,
+      first: c.firstTs, last: c.lastTs, every: r.every, regular: r.regular, share: r.share, activeHours: r.hours,
+      spanHours: Math.max(1, Math.ceil((Math.min(to, Date.now()) - from) / 3600000)), canGuess: c.samples.length > 0,
+    };
+  }).sort((a, b) => b.n - a.n);
+  // Regelmäßige Sender: Anfragen/DMs zwischen denselben Kennungen in festem Takt (Abfragen, Bots, Telemetrie)
+  const talkers = [];
+  for (const x of f.talkers.values()) {
+    if (x.n < 6) continue;
+    const r = fx.rhythm(x.times);
+    if (!r.regular) continue;
+    talkers.push({ kind: x.kind, src: x.label.pk ? hashLabel(x.label.pk) : hashLabel(x.label.src), dst: hashLabel(x.label.dst), n: x.n, every: r.every, share: r.share, activeHours: r.hours, last: Math.max(...x.times) });
+  }
+  for (const c of chans) if (!c.mine && c.regular) talkers.push({ kind: 'GRP', hash: c.hash, guess: c.guess, n: c.n, every: c.every, share: c.share, activeHours: c.activeHours, last: c.last, scope: c.scopes[0]?.scope ?? null });
+  talkers.sort((a, b) => b.n - a.n);
+  return {
+    total: [...f.types.values()].reduce((s, x) => s + x.n, 0), decoded: f.decoded, uniq: f.uniq, uniqBucket: f.uniqBucket, copies, full: f.full,
+    types, chans: chans.slice(0, 40), foreign: chans.filter((c) => !c.mine).length, talkers: talkers.slice(0, 12),
+    scopes: scopeRows(f.scopes), hashSizes: [1, 2, 3].map((b) => ({ bytes: b, n: f.hashSizes.get(b) || 0 })).filter((x) => x.n),
+  };
+}
+// Gespeicherte Paketproben eines fremden Kanals aus den aktuellen Zählungen (nur im Speicher)
+function channelSamples(hash) {
+  const out = [];
+  for (const e of packetAccs.values()) { const c = e.acc.fx?.chans.get(hash); if (c) out.push(...c.samples); }
+  return out.slice(0, 20);
 }
 
 // Weg einer empfangenen Nachricht mit Repeater-Namen
@@ -2087,6 +2186,7 @@ async function switchSource(id) {
   state.myNames = new Set(cfg.myName ? [cfg.myName] : []);
   live.buf = []; live.seen.clear(); live.since = Date.now() - 5000; // Live-Pakete der alten Quelle nicht weiter zeigen
   for (const c of [state.msgs, state.chHeard, state.chHeardDirty, state.channelKeys, state.otherNames, state.pkIndex, state.reactions, state.scopes, state.delivery, state.resendMeta, state.dmHeard, state.dmRoute, state.dmEcho, state.resendAt, state.read]) c.clear();
+  guessedNames.clear(); packetAccs.clear(); // Statistik-Forensik der alten Quelle vergessen
   await tick();
   broadcast('reset', { source: state.source });
   return state.source;
@@ -3031,6 +3131,19 @@ async function handleApi(req, res, url) {
     if (!state.source) await tick();
     if (!state.source) return send(res, 503, { error: state.error || T('status.mmDown') });
     try { return send(res, 200, await rangeStats(url.searchParams)); } catch (e) { return mmError(res, e, T); }
+  }
+
+  // Namen eines fremden Hashtag-Kanals prüfen (Statistik → Kanal → Namen testen): nur gegen echte Pakete, nichts gespeichert
+  if (p === '/api/stats/channel-guess' && req.method === 'POST') {
+    const b = await readBody(req);
+    const hash = str(b.hash).toLowerCase();
+    if (!/^[0-9a-f]{2}$/.test(hash)) return send(res, 400, { error: 'hash?' });
+    const names = (Array.isArray(b.names) ? b.names : [b.names]).map(str).flatMap((x) => x.split(/[\s,;]+/)).filter(Boolean).slice(0, 50);
+    const samples = channelSamples(hash);
+    if (!samples.length) return send(res, 200, { checked: 0, hits: [] });
+    const hits = fx.verifyNames(samples, names);
+    if (hits[0]) guessedNames.set(hash, hits[0].name);
+    return send(res, 200, { checked: names.length, hits: hits.map((h) => ({ name: h.name, preview: h.sample.text.slice(0, 160), ts: h.sample.ts })) });
   }
 
   if (p === '/api/push/key' && req.method === 'GET') {

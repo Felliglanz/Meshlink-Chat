@@ -209,3 +209,38 @@ test('Server: alter DM-Weg wird vorher zurückgesetzt, Flood-Liste gilt immer', 
   assert.deepStrictEqual((await (await post('/api/node/flood', { id: r2, on: false })).json()).floodContacts, []);
   assert.ok(mlog.includes('reset') || s.log().includes('per Flood'), 'Weg wurde über MeshMonitor zurückgesetzt');
 });
+
+// Statistik-Forensik mit dem Mock: privater Kanal im 10-Min.-Takt (Scope de-nord, 3 Kopien), #bonn erkannt, Namen testen
+test('Server: Statistik zeigt fremde Kanäle, Kopien, Takt und prüft Namen', async (t) => {
+  const fx = require('../server/forensics');
+  const mockPort = await freePort();
+  const mock = spawn(process.execPath, [path.join(__dirname, '..', 'scripts', 'mock-meshmonitor.js')], {
+    env: { PATH: process.env.PATH, MOCK_PROTO: 'meshcore', MOCK_PORT: String(mockPort), MOCK_LIVE: '0', MOCK_INTERVAL: '3600000' }, stdio: 'ignore',
+  });
+  t.after(() => mock.kill());
+  for (let i = 0; i < 100; i++) { try { await fetch(`http://127.0.0.1:${mockPort}/api/health`); break; } catch { await new Promise((r) => setTimeout(r, 100)); } }
+  const s = await start({ MM_URL: `http://127.0.0.1:${mockPort}`, MM_TOKEN: 'mm_v1_test' });
+  t.after(() => s.proc.kill());
+  const cookie = ((await login(s, 'richtig-1234')).headers.get('set-cookie') || '').split(';')[0];
+  await fetch(s.url('/api/bootstrap'), { headers: { Cookie: cookie } });
+  const from = Date.now() - 20 * 3600000;
+  const st = await (await fetch(s.url(`/api/stats?from=${from}&tz=-60`), { headers: { Cookie: cookie } })).json();
+  const f = st.packets.fx;
+  assert.ok(f && f.uniq < f.total, 'Kopien erkannt');
+  const bot = f.chans.find((c) => c.hash === fx.channelHashOf(Buffer.from('8f1e2d3c4b5a69788796a5b4c3d2e1f0', 'hex')));
+  assert.ok(bot && !bot.mine && bot.regular, JSON.stringify(bot));
+  assert.ok(Math.abs(bot.every - 600000) < 30000);
+  assert.strictEqual(bot.scopes[0].scope, 'de-nord');
+  assert.ok(Math.abs(bot.rx / bot.n - 3) < 0.1, 'je Paket 3 Empfänge');
+  assert.strictEqual(bot.firstHop[0].hash, '5c');
+  assert.ok(f.talkers.some((x) => x.kind === 'REQ' && x.src.hash === 'e1' && x.dst.hash === 'b4'), 'Abfrage alle 15 Min.');
+  const bonn = f.chans.find((c) => c.guess === 'bonn');
+  assert.ok(bonn && /Bonner/.test(bonn.preview || ''), 'häufiger Hashtag-Name automatisch gefunden');
+  const lich = fx.channelHashOf(fx.hashtagSecret('#lichtung'));
+  const post = (body) => fetch(s.url('/api/stats/channel-guess'), { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: s.url(''), Cookie: cookie }, body: JSON.stringify(body) });
+  const miss = await (await post({ hash: lich, names: ['wald', 'wiese'] })).json();
+  assert.strictEqual(miss.hits.length, 0);
+  const hit = await (await post({ hash: lich, names: 'wald, #Lichtung' })).json();
+  assert.deepStrictEqual(hit.hits.map((h) => h.name), ['lichtung']);
+  assert.strictEqual((await post({ hash: 'xyz', names: ['a'] })).status, 400);
+});

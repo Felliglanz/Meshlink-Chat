@@ -121,6 +121,50 @@ if (process.env.MOCK_PROTO === 'meshcore') {
       const t = mid.getTime() - 12 * 3600000 + i * 360000;
       packets.push({ protocol: 'meshcore', id: pkid++, timestamp: t, payload_type: 4, payload_type_name: i % 3 ? 'GRP_TXT' : 'ADVERT', route_type_name: 'FLOOD', hop_count: 1, path_hops: ['b46f'], snr: 3, rssi: -100, payload_size: 40, src_hash: 'bb', sender_public_key: null });
     }
+    // ---- Forensik (Statistik): fremde Kanäle, Kopien über mehrere Wege, Scope, regelmäßige Abfragen
+    const TN = ['REQ', 'RESPONSE', 'TXT_MSG', 'ACK', 'ADVERT', 'GRP_TXT', 'GRP_DATA', 'ANON_REQ', 'PATH', 'TRACE'];
+    const fxPkt = (t, type, path, payload, scope, snr) => {
+      const route = scope ? 0 : path.length ? 1 : 2;
+      const head = [(type << 2) | route];
+      if (scope) {
+        const k = crypto.createHash('sha256').update(`#${scope}`).digest().subarray(0, 16);
+        let c = crypto.createHmac('sha256', k).update(Buffer.from([type])).update(payload).digest().readUInt16LE(0);
+        if (c === 0) c = 1; else if (c === 0xffff) c = 0xfffe;
+        head.push(c & 0xff, c >> 8, 0, 0);
+      }
+      head.push(path.length, ...path.map((h) => parseInt(h, 16)));
+      packets.push({ protocol: 'meshcore', id: pkid++, timestamp: t, payload_type: type, payload_type_name: TN[type], route_type_name: ['TRANSPORT_FLOOD', 'FLOOD', 'DIRECT'][route],
+        hop_count: path.length, path_hops: path, snr, rssi: -105, payload_size: payload.length, src_hash: null, sender_public_key: null, plaintext: null,
+        raw_hex: Buffer.concat([Buffer.from(head), payload]).toString('hex') });
+    };
+    // Kanal-Paket wie die Firmware: AES-128-ECB + 2 Byte HMAC; hash = sha256(secret)[0]
+    const grpEnc = (secret, t, text) => {
+      const plain = Buffer.alloc(Math.ceil((5 + Buffer.byteLength(text) + 1) / 16) * 16);
+      plain.writeUInt32LE(Math.floor(t / 1000), 0); plain.write(text, 5);
+      const ci = crypto.createCipheriv('aes-128-ecb', secret, null); ci.setAutoPadding(false);
+      const cipher = Buffer.concat([ci.update(plain), ci.final()]);
+      const hk = Buffer.alloc(32); secret.copy(hk);
+      const mac = crypto.createHmac('sha256', hk).update(cipher).digest().subarray(0, 2);
+      return Buffer.concat([Buffer.from([crypto.createHash('sha256').update(secret).digest()[0]]), mac, cipher]);
+    };
+    const tagSecret = (n) => crypto.createHash('sha256').update(n).digest().subarray(0, 16);
+    const fxFrom = mid.getTime() - 12 * 3600000; const fxTo = Date.now() - 30000;
+    // 1) Privater Kanal: rund um die Uhr alle 10 Min., immer gleich groß, Scope de-nord, 3 Kopien über verschiedene Wege
+    const botKey = Buffer.from('8f1e2d3c4b5a69788796a5b4c3d2e1f0', 'hex');
+    for (let t = fxFrom, i = 0; t < fxTo; t += 600000 + ((i * 7919) % 20000) - 10000, i++) {
+      const pl = grpEnc(botKey, t, `Wetterstation: T=${(10 + (i % 7)).toFixed(1)} H=${60 + (i % 20)}`);
+      fxPkt(t, 5, ['5c', '7a', 'b4'], pl, 'de-nord', -4);
+      fxPkt(t + 900, 5, ['5c', 'b3'], pl, 'de-nord', 2);
+      fxPkt(t + 2100, 5, ['5c', '7a', 'c4', 'b4'], pl, 'de-nord', -9);
+    }
+    // 2) Unregelmäßiger fremder Kanal (Menschen, keine Automatik)
+    const humanKey = Buffer.from('0badc0de0badc0de0badc0de0badc0de', 'hex');
+    for (let i = 0; i < 14; i++) { const t = mid.getTime() + Math.floor(((i * i * 7 + i * 31) % 97) / 97 * Math.max(60000, fxTo - mid.getTime())); fxPkt(t, 5, ['e1', 'b3'], grpEnc(humanKey, t, `Hallo ${'x'.repeat(i * 3)}`), null, 1); }
+    // 3) Öffentlicher Hashtag-Kanal #bonn (wird automatisch erkannt) und #lichtung (nur über "Namen testen")
+    for (let i = 0; i < 8; i++) { const t = mid.getTime() + (i + 1) * 5400000; if (t < fxTo) fxPkt(t, 5, ['2a', 'b4'], grpEnc(tagSecret('#bonn'), t, `Bonner: Treffen um ${i + 10} Uhr?`), null, 0); }
+    for (let i = 0; i < 5; i++) { const t = mid.getTime() + (i + 1) * 7200000 + 1234000; if (t < fxTo) fxPkt(t, 5, ['91'], grpEnc(tagSecret('#lichtung'), t, `Fuchs: Lagerfeuer heute ${i}`), null, 3); }
+    // 4) Regelmäßige Abfrage: Kennung e1 fragt alle 15 Min. RPT Nordhang (b4) ab
+    for (let t = mid.getTime() + 60000, i = 0; t < fxTo; t += 900000, i++) fxPkt(t, 0, ['b3'], Buffer.concat([Buffer.from([0xb4, 0xe1]), crypto.createHash('md5').update(String(t)).digest()]), null, 4);
     packets.sort((x, y) => y.timestamp - x.timestamp);
   }
   // Live-Verkehr: alle 0,7–2 s ein neues Paket (MOCK_LIVE=0 schaltet ab)

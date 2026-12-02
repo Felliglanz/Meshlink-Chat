@@ -53,7 +53,10 @@ Verläufe und Paketverkehr pro Stunde und Tag, Nachbarlisten, Direkt-Ping, Pfad 
 📊 **Statistik.** Heute, gestern oder 7 Tage. Oben **auf einen Blick** in ganzen Sätzen, was los war. Dazu: ob deine
 DMs angekommen sind, wie viele Repeater deine Kanalnachrichten weitergeben, **Funk-Auslastung** bei dir und die
 **Sendezeit deiner Favoriten-Repeater** gegen die 10-%-Grenze, **neu im Netz**, Nachrichten und Pakete je Stunde,
-Rekorde, Pakettypen, SNR/RSSI. Jede Karte erklärt sich mit **?** selbst. Lässt sich als **PDF** speichern.
+Rekorde, Pakettypen, SNR/RSSI – und **Paket-Forensik**: warum es so viel mehr Pakete als Nachrichten gibt (Kopien über
+mehrere Repeater), **fremde Kanäle** mit Hash, Scope und Takt (Automatiken fallen auf), **regelmäßige Sender** und
+**Namen testen** für Hashtag-Kanäle. Blöcke antippen zeigt Details je Stunde/Tag. Jede Karte erklärt sich mit **?**
+selbst. Lässt sich als **PDF** speichern.
 
 💬 **Frag die App.** Fragen in deinen Worten, z. B. „Was ist heute los?“, „Wer hat sich umbenannt?“, „Woher kommt
 Luke?“ oder „Was heißt SNR?“. Ein Name allein zeigt einen **Steckbrief** mit Namensverlauf, Doppelgängern und dem
@@ -355,6 +358,10 @@ Vor jeder Übertragung prüft das Skript die Syntax aller Dateien. Dabei geht ni
   - **Sendezeit der Favoriten-Repeater:** aus ihren eigenen Zählern (Sende- und Empfangszeit seit dem Start), die MeshMonitor
     als Status-Telemetrie speichert. Geht nur für Repeater, deren Status MeshMonitor regelmäßig abholt.
   - **Neu im Netz:** Knoten, die MeshMonitor im Zeitraum zum ersten Mal gehört hat (braucht ein MeshMonitor mit `firstHeard`).
+  - **Paket-Forensik:** MeshLink zerlegt die Rohdaten aus dem Paket-Log (`raw_hex`) selbst: gleiche Pakete über
+    verschiedene Wege, Kanal-Hash (1 Byte) fremder Kanäle, Scope (nur bei Namen, die MeshMonitor kennt), Absender-/Ziel-Kennung,
+    Takt. **Namen testen** prüft Hashtag-Namen am Prüfcode echter Pakete – ein Treffer ist sicher, private Kanäle mit
+    Zufalls-Schlüssel bleiben unlesbar. Alles nur im Speicher, nichts wird gespeichert.
 - **Erwähnungen:** alle `@`-Erwähnungen der letzten 7 Tage über alle Kanäle.
 - **Kanäle & Scopes** (Menü, MeshCore): Hashtag- und private Kanäle anlegen, umbenennen, mit eigenem Scope versehen
   und löschen. Das schreibt MeshMonitor direkt auf den Companion; der API-Token braucht dafür Schreibrechte auf den Kanal

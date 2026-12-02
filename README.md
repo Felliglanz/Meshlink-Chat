@@ -53,7 +53,10 @@ history and packet traffic per hour and day, neighbour lists, direct ping, reset
 📊 **Statistics.** Today, yesterday or 7 days. At the top, **at a glance** in plain sentences what went on. Plus:
 whether your DMs arrived, how many repeaters pass on your channel messages, **airtime** at your place and the
 **transmit time of your favourite repeaters** against the 10 % limit, **new on the mesh**, messages and packets per
-hour, records, packet types, SNR/RSSI. Every card explains itself with **?**. Can be saved as **PDF**.
+hour, records, packet types, SNR/RSSI – and **packet forensics**: why there are so many more packets than messages
+(copies via several repeaters), **foreign channels** with hash, scope and beat (automation stands out), **regular
+senders** and **test names** for hashtag channels. Tap a block for details per hour/day. Every card explains itself
+with **?**. Can be saved as **PDF**.
 
 💬 **Ask the app.** Questions in your own words, e.g. “What's going on today?”, “Who renamed themselves?”, “Where
 does Luke come from?” or “What is SNR?”. A name alone shows a **profile** with name history, duplicate names and the
@@ -356,6 +359,10 @@ if something is broken.
   - **Transmit time of favourite repeaters:** from their own counters (transmit and receive time since start), which
     MeshMonitor stores as status telemetry. Only works for repeaters whose status MeshMonitor fetches regularly.
   - **New on the mesh:** nodes MeshMonitor heard for the first time in the period (needs a MeshMonitor with `firstHeard`).
+  - **Packet forensics:** MeshLink decodes the raw packets from the packet log (`raw_hex`) itself: identical packets via
+    different paths, channel hash (1 byte) of foreign channels, scope (only for names MeshMonitor knows), sender/destination
+    ID, beat. **Test names** checks hashtag names against the check code of real packets – a match is certain; private
+    channels with a random key stay unreadable. Memory only, nothing is stored.
 - **Mentions:** all `@` mentions of the last 7 days across all channels.
 - **Channels & scopes** (menu, MeshCore): create, rename, scope and delete hashtag and private channels. MeshMonitor
   writes this straight to the companion; the API token needs write permission for the channel (`channel_<slot>:write`).

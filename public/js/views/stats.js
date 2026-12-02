@@ -5,7 +5,7 @@ import { $, esc, fmtBytes, fmtKm, hm, nf, pad } from '../core/util.js';
 import { S } from '../core/state.js';
 import { api } from '../core/api.js';
 import { ICON, ic } from '../core/icons.js';
-import { permHint, toast } from '../ui.js';
+import { closeSheet, openSheet, permHint, toast } from '../ui.js';
 import { channelName } from '../data.js';
 import { go } from '../nav.js';
 import { showOnMap } from '../map/map.js';
@@ -77,7 +77,7 @@ async function loadStats(showBusy) {
   const seq = ++statsSeq;
   if (showBusy && $('#stats-sub')) $('#stats-sub').textContent = `${r.label} · ${T('stats.loadingShort')}`;
   try {
-    const st = await api(`/api/stats?from=${r.from}&to=${r.to}&b=${r.starts.join(',')}`);
+    const st = await api(`/api/stats?from=${r.from}&to=${r.to}&b=${r.starts.join(',')}&tz=${new Date().getTimezoneOffset()}`);
     if (S.view !== 'stats' || seq !== statsSeq) return;
     S.stats = st;
     drawStats();
@@ -126,9 +126,9 @@ function rankList(rows, empty) {
   if (!rows.length) return `<div class="muted">${esc(empty)}</div>`;
   const max = Math.max(1, ...rows.map((r) => r.n));
   return `<div class="rank">${rows.map((r, i) => `
-    <div class="rank-row" ${r.node ? `data-stat-node="${esc(r.node)}"` : ''}>
+    <div class="rank-row${r.open ? ' tap' : ''}" ${r.open ? `data-open="${esc(r.open)}" role="button" tabindex="0"` : r.node ? `data-stat-node="${esc(r.node)}"` : ''}>
       <span class="rank-pos">${i + 1}</span>
-      <div class="rank-main"><div class="rank-label"><span>${esc(r.label)}${r.sub ? `<small>${esc(r.sub)}</small>` : ''}</span><b>${nf(r.n)}</b></div><div class="rank-bar"><i style="width:${Math.max(2, (r.n / max) * 100)}%"></i></div></div>
+      <div class="rank-main"><div class="rank-label"><span>${esc(r.label)}${r.badge ? `<em class="rank-badge">${esc(r.badge)}</em>` : ''}${r.sub ? `<small>${esc(r.sub)}</small>` : ''}</span><b>${nf(r.n)}</b></div><div class="rank-bar"><i style="width:${Math.max(2, (r.n / max) * 100)}%"></i></div></div>
     </div>`).join('')}</div>`;
 }
 
@@ -159,8 +159,42 @@ export function glanceLines(st) {
   if (air) out.push(['pulse', T('stats.gAir', { pct: pct(air.pct), level: airLevel(air.pct) })]);
   if (over.length) out.push(['warn', T('stats.gRepOver', { name: over[0].name, pct: pct(over[0].tx.pct) })]);
   else if (reps.length) { const top = [...reps].sort((a, b) => b.tx.pct - a.tx.pct)[0]; out.push(['check', T('stats.gRepOk', { name: top.name, pct: pct(top.tx.pct) })]); }
+  const fx = fxOf(st);
+  if (fx?.decoded && fx.uniq) out.push(['repeat', T('stats.gCopies', { rx: nf(fx.total), uniq: nf(fx.uniq), x: nf(fx.decoded / fx.uniq, 1) })]);
+  const bot = fx?.chans.find((c) => !c.mine && c.regular);
+  if (bot) out.push(['lock', T('stats.gAuto', { name: chanTitle(bot), every: everyTxt(bot.every) })]);
   return out;
 }
+
+// ---- Forensik: Texte für Kennungen, Kanäle, Takt
+// Was ist das für ein Paket? (Erklärung je Typ, im Detailfenster)
+const PACKET_HELP = {
+  ADVERT: T('pktx.advert'), GRP_TXT: T('pktx.grpTxt'), GRP_DATA: T('pktx.grpData'), TXT_MSG: T('pktx.txtMsg'), ACK: T('pktx.ack'), PATH: T('pktx.path'),
+  REQ: T('pktx.req'), RESPONSE: T('pktx.response'), ANON_REQ: T('pktx.anonReq'), TRACE: T('pktx.trace'), MULTIPART: T('pktx.multipart'), CONTROL: T('pktx.control'),
+};
+const pkLabel = (name) => PACKET_LABELS[name] || name;
+const everyTxt = (ms) => (!ms ? '' : ms < 90000 ? T('stats.everySec', { n: Math.round(ms / 1000) }) : ms < 5400000 ? T('stats.everyMin', { n: Math.round(ms / 60000) }) : T('stats.everyHour', { n: nf(ms / 3600000, ms < 36000000 ? 1 : 0) }));
+const scopeTxt = (s) => (s === '' || s == null ? T('scope.none') : s === '?' ? T('stats.scopeOther') : `🔒 ${s}`);
+// Kennung eines Geräts: Name, wenn eindeutig; sonst Hash (+ Zahl der passenden Geräte)
+const hashTxt = (h) => (h.name ? h.name : h.cands > 1 ? T('stats.hashCands', { hash: h.hash, n: h.cands }) : `#${h.hash}`);
+const chanTitle = (c) => (c.mine ? c.name || channelName(c.index) : c.guess ? `#${c.guess}` : T('stats.chanHash', { hash: c.hash }));
+const allDay = (c) => c.activeHours >= Math.max(3, c.spanHours * 0.8);
+function chanSub(c) {
+  const bits = [scopeTxt(c.scopes[0]?.scope)];
+  if (c.regular) bits.push(`${everyTxt(c.every)}${allDay(c) ? ` · ${T('stats.allDay')}` : ''} · ${T('stats.auto')}`);
+  else if (c.n >= 3) bits.push(T('stats.irregular'));
+  return bits.join(' · ');
+}
+const fxOf = (st) => (st.packets && !st.packets.error ? st.packets.fx || null : null);
+
+// Tageszeit-Profil (24 Balken, Uhrzeit des Geräts)
+function hourProfile(hours, noun) {
+  const max = Math.max(1, ...hours);
+  const bars = hours.map((v, h) => { const tip = `${T('stats.hourRange', { from: pad(h), to: pad((h + 1) % 24 || 24) })}: ${nf(v)}`; return `<div class="hbar" data-tip="${esc(tip)}" title="${esc(tip)} ${esc(noun)}"><i style="height:${v ? Math.max(4, (v / max) * 100) : 0}%"></i></div>`; }).join('');
+  return `<div class="hbars" role="img" aria-label="${esc(T('stats.perHourAria', { noun }))}">${bars}</div><div class="hbars-axis"><span>0</span><span>6</span><span>12</span><span>18</span><span>${T('stats.axisEnd')}</span></div>`;
+}
+const headT = (title, tip) => `<div class="card-head"><b>${title}</b>${tip != null ? `<small class="chart-tip" data-default="${esc(tip)}">${esc(tip)}</small>` : ''}</div>`;
+const nodeRows = (rows, empty) => rankList(rows.map((r) => ({ label: hashTxt(r), sub: r.name ? `#${r.hash}` : '', n: r.n, node: r.id })), empty);
 
 function drawStats() {
   const st = S.stats;
@@ -171,7 +205,7 @@ function drawStats() {
   for (const c of m.channels) c.name = c.name || channelName(c.index); // Kanal ohne Namen: „Primär“/„Kanal n“ in der App-Sprache
   const unit = R.unit; const multi = unit === 'day';
   $('#stats-sub').textContent = `${R.label} · ${T('stats.asOf', { time: hm(st.generated) })}`;
-  const tile = (label, value, sub = '') => `<div class="tile"><small>${esc(label)}</small><b>${value}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</div>`;
+  const tile = (label, value, sub = '', jump = '') => `<div class="tile${jump ? ' tap' : ''}" ${jump ? `data-jump="${jump}"` : ''}><small>${esc(label)}</small><b>${value}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</div>`;
   const mapBtn = (i) => `<button class="pill" data-stat-map="${i}">${T('stats.map')}</button>`;
   S.statFocus = [];
   const focus = (f) => S.statFocus.push(f) - 1;
@@ -187,6 +221,7 @@ function drawStats() {
   const covGone = cov && cov >= st.to; // für diesen Zeitraum gar keine Pakete mehr
   const covText = cov ? new Date(cov).toLocaleString(LOC, { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
   const pk = p && !covGone ? p : null;
+  const fx = pk ? fxOf(st) : null;
 
   const records = [];
   if (m.channels[0]) records.push(rec('trophy', T('stats.topChannel'), m.channels[0].name, `${msgN(m.channels[0].n)}${m.channel ? ` · ${T('stats.pctOfChannel', { pct: nf((m.channels[0].n / m.channel) * 100) })}` : ''}`));
@@ -194,9 +229,9 @@ function drawStats() {
   m.farthest.forEach((f, i) => records.push(rec(i ? 'pin' : 'radio', i ? T('stats.rankDist', { i: i + 1 }) : T('stats.farthest'), f.name, `${T('stats.airline', { km: fmtKm(f.km) })}${hopsTxt(f.hops)}`,
     mapBtn(focus({ title: `${f.name} → ${you}`, numberFrom: 0, points: [{ id: f.id, label: f.name, tag: '✉' }, { me: true, label: you }] })))));
   if (m.longest) records.push(rec('hops', T('stats.longest'), T('stats.hopsFrom', { n: m.longest.hops, name: m.longest.name }), `${multi ? `${bucketLabel(m.longest.ts, 'day')} · ` : ''}${m.longest.path.join(' › ')}`, mapBtn(focus({ title: T('map.pathFrom', { name: m.longest.name }), numberFrom: 0, points: m.longest.points }))));
-  if (pk?.farDirect) records.push(rec('signal', T('stats.farDirect'), pk.farDirect.name, `${T('stats.airline', { km: fmtKm(pk.farDirect.km) })}${pk.farDirect.snr != null ? ` · SNR ${nf(pk.farDirect.snr, 1)} dB` : ''} · ${PACKET_LABELS[pk.farDirect.type] || pk.farDirect.type}`,
+  if (pk?.farDirect) records.push(rec('signal', T('stats.farDirect'), pk.farDirect.name, `${T('stats.airline', { km: fmtKm(pk.farDirect.km) })}${pk.farDirect.snr != null ? ` · SNR ${nf(pk.farDirect.snr, 1)} dB` : ''} · ${pkLabel(pk.farDirect.type)}`,
     mapBtn(focus({ title: T('stats.toYouDirect', { name: pk.farDirect.name }), numberFrom: 0, points: [{ id: pk.farDirect.id, label: pk.farDirect.name, tag: '📡' }, { me: true, label: you }] }))));
-  if (pk?.maxHops?.hops) records.push(rec('repeat', T('stats.maxHops'), T('common.hops', { n: pk.maxHops.hops }), `${PACKET_LABELS[pk.maxHops.type] || pk.maxHops.type} · ${pk.maxHops.path.join(' › ')}`, mapBtn(focus({ title: T('stats.packetOver', { n: pk.maxHops.hops }), numberFrom: 1, points: pk.maxHops.points }))));
+  if (pk?.maxHops?.hops) records.push(rec('repeat', T('stats.maxHops'), T('common.hops', { n: pk.maxHops.hops }), `${pkLabel(pk.maxHops.type)} · ${pk.maxHops.path.join(' › ')}`, mapBtn(focus({ title: T('stats.packetOver', { n: pk.maxHops.hops }), numberFrom: 1, points: pk.maxHops.points }))));
   if (m.busiest) records.push(rec('clock', multi ? T('stats.busiestDay') : T('stats.busiestHour'), bucketLabel(m.busiest.start, unit), msgN(m.busiest.n)));
   if (m.longText) records.push(rec('note', T('stats.longText'), m.longText.name, T('stats.bytes', { n: m.longText.bytes, num: nf(m.longText.bytes) })));
 
@@ -212,7 +247,6 @@ function drawStats() {
     : T('stats.covFrom', { date: esc(covText) })}
     <small>${T('stats.covSetting')}</small></div>` : '';
 
-  // ---- Neue Teile: auf einen Blick, deine Nachrichten, Funk-Auslastung, neu im Netz
   const own = m.own || {};
   const end = Math.min(st.to, st.generated);
   const air = airOf(st);
@@ -223,6 +257,7 @@ function drawStats() {
   // Kopf einer Karte mit optionaler Erklärung ("?" klappt einen Satz auf)
   const head = (title, sub = '', help = '') => `<div class="card-head"><b>${title}</b><span class="card-head-r">${sub}${help ? `<button class="help-btn" data-help aria-expanded="false" aria-label="${esc(T('stats.helpAria'))}" title="${esc(T('stats.helpAria'))}">?</button>` : ''}</span></div>${help ? `<div class="card-help" hidden>${esc(T(help))}</div>` : ''}`;
   const small = (t) => (t ? `<small>${t}</small>` : '');
+  const more = `<span class="tap-more">${T('stats.tapMore')}</span>`;
 
   const ownCard = own.dm || own.reach ? `
     <section class="card">
@@ -271,18 +306,69 @@ function drawStats() {
       ${head(T('stats.glance'), '', '')}
       <ul>${glance.map(([icon, text]) => `<li>${ic(icon)}<span>${esc(text)}</span></li>`).join('')}</ul>
     </section>`;
+
+  // ---- Forensik: Warum so viele Pakete? Fremde Kanäle, regelmäßige Sender
+  const foreign = fx ? fx.chans.filter((c) => !c.mine) : [];
+  const grpUniq = fx ? fx.types.filter((t) => t.name === 'GRP_TXT' || t.name === 'TXT_MSG').reduce((a, t) => a + t.uniq, 0) : 0;
+  const foreignUniq = foreign.reduce((a, c) => a + c.n, 0);
+  const copiesN = fx ? fx.decoded - fx.uniq : 0;
+  const whyCard = fx ? `
+    <section class="card">
+      ${head(T('stats.whyTitle'), '', 'help.why')}
+      <div class="why-flow">
+        <div><b>${nf(fx.total)}</b><small>${T('stats.whyRx')}</small></div><span>›</span>
+        <div><b>${nf(fx.uniq)}</b><small>${T('stats.whyUniq')}</small></div><span>›</span>
+        <div><b>${nf(m.received)}</b><small>${T('stats.whyMsgs')}</small></div>
+      </div>
+      <ul class="why-list">
+        ${fx.decoded ? `<li>${ic('repeat')}<span>${T('stats.whyCopies', { pct: pct((copiesN / fx.decoded) * 100), n: nf(copiesN) })}</span></li>` : ''}
+        ${fx.uniq ? `<li>${ic('radio')}<span>${T('stats.whyNet', { pct: pct(((fx.uniq - grpUniq) / fx.uniq) * 100) })}</span></li>` : ''}
+        ${foreignUniq ? `<li>${ic('lock')}<span>${T('stats.whyForeign', { n: nf(foreignUniq), k: nf(fx.foreign) })}</span></li>` : ''}
+        ${fx.uniq && grpUniq > m.received ? `<li>${ic('info')}<span>${T('stats.whyGap')}</span></li>` : ''}
+      </ul>
+      <div class="sub-head">${T('stats.copiesHead')}</div>
+      ${rankList(fx.copies.map((n, i) => ({ label: i === 8 ? T('stats.heard8') : T('stats.heardTimes', { n: i }), n })).filter((r, i) => i && r.n), T('stats.noPk'))}
+      ${fx.full ? `<div class="hint">${T('stats.fxFull')}</div>` : ''}
+    </section>` : '';
+  const typeRows = fx
+    ? fx.types.map((t) => ({ label: pkLabel(t.name), sub: t.uniq && t.n > t.uniq ? T('stats.typeSub', { u: nf(t.uniq), x: nf(t.n / t.uniq, 1) }) : t.name, n: t.n, open: `type:${t.name}` }))
+    : (pk?.types || []).map((t) => ({ label: pkLabel(t.name), sub: PACKET_LABELS[t.name] ? t.name : '', n: t.n }));
+  const foreignCard = fx ? `
+    <section class="card">
+      ${head(T('stats.foreignTitle'), small(T('stats.foreignSub', { n: fx.foreign, num: nf(fx.foreign) })), 'help.foreign')}
+      ${rankList(foreign.slice(0, 6).map((c) => ({ label: chanTitle(c), sub: chanSub(c), n: c.n, open: `fch:${c.hash}`, badge: c.regular ? T('stats.autoBadge') : '' })), T('stats.foreignNone'))}
+      ${foreign.length ? more : ''}
+    </section>` : '';
+  const talkLabel = (x) => (x.kind === 'GRP' ? (x.guess ? `#${x.guess}` : T('stats.chanHash', { hash: x.hash })) : `${hashTxt(x.src)} → ${hashTxt(x.dst)}`);
+  const talkSub = (x) => [x.kind === 'GRP' ? pkLabel('GRP_TXT') : pkLabel(x.kind), everyTxt(x.every), x.kind === 'GRP' && x.scope != null ? scopeTxt(x.scope) : ''].filter(Boolean).join(' · ');
+  const talkCard = fx ? `
+    <section class="card">
+      ${head(T('stats.talkTitle'), '', 'help.talk')}
+      ${rankList(fx.talkers.slice(0, 8).map((x, i) => ({ label: talkLabel(x), sub: talkSub(x), n: x.n, open: x.kind === 'GRP' ? `fch:${x.hash}` : `talk:${i}` })), T('stats.talkNone'))}
+    </section>` : '';
+  const scopeCard = fx && fx.scopes.length ? `
+    <section class="card">
+      ${head(T('stats.pkScopes'), '', 'help.pkScopes')}
+      ${rankList(fx.scopes.map((x) => ({ label: scopeTxt(x.scope), n: x.n })), T('stats.noPk'))}
+      ${fx.hashSizes.length ? `<div class="stat-chips"><small>${T('stats.hashSizes')}:</small>${fx.hashSizes.map((h) => `<span>${T('route.hashBytes', { n: h.bytes })} ${nf(h.n)}</span>`).join('')}</div>` : ''}
+    </section>` : '';
+
+  const sections = [['over', T('stats.secOver')], ['msgs', T('stats.secMsgs')], ...(fx ? [['foreign', T('stats.secForeign')]] : []), ['radio', T('stats.secRadio')], ['net', T('stats.secNet')]];
+  const sec = (id) => `<h3 class="stat-sec" id="sec-${id}">${esc(sections.find((x) => x[0] === id)?.[1] || '')}</h3>`;
   const gen = new Date(st.generated);
   el.innerHTML = `
     <div class="print-head">
       <div><b>MeshLink Chat · ${T('stats.title')}</b><span>${esc(R.label)}</span></div>
       <small>${esc(S.source?.name || '')}${S.source?.name ? ' · ' : ''}${T('stats.asOfFull', { date: esc(gen.toLocaleDateString(LOC, { day: '2-digit', month: '2-digit', year: 'numeric' })), time: esc(hm(st.generated)) })}</small>
     </div>
+    <nav class="stat-jump">${sections.map(([id, l]) => `<button class="seg" data-jump="${id}">${esc(l)}</button>`).join('')}</nav>
+    ${sec('over')}
     ${glanceCard}
     <section class="tiles">
-      ${tile(T('stats.tileMsgs'), nf(m.total), multi ? T('stats.avgDaySent', { avg: nf(m.total / daysSoFar, 1), sent: nf(m.mine) }) : T('stats.recvSent', { recv: nf(m.received), sent: nf(m.mine) }))}
-      ${pk ? tile(T('stats.tilePk'), nf(pk.total), multi && !cov ? T('stats.avgDayBytes', { avg: nf(pk.total / daysSoFar), bytes: fmtBytes(pk.bytes) }) : `${T('stats.payload', { bytes: fmtBytes(pk.bytes) })}${cov ? ` ${T('stats.partial')}` : ''}`) : tile(T('list.dms'), nf(m.dm), T('stats.inChannels', { n: nf(m.channel) }))}
+      ${tile(T('stats.tileMsgs'), nf(m.total), multi ? T('stats.avgDaySent', { avg: nf(m.total / daysSoFar, 1), sent: nf(m.mine) }) : T('stats.recvSent', { recv: nf(m.received), sent: nf(m.mine) }), 'msgs')}
+      ${pk ? tile(T('stats.tilePk'), nf(pk.total), fx ? T('stats.tilePkUniq', { n: nf(fx.uniq) }) : multi && !cov ? T('stats.avgDayBytes', { avg: nf(pk.total / daysSoFar), bytes: fmtBytes(pk.bytes) }) : `${T('stats.payload', { bytes: fmtBytes(pk.bytes) })}${cov ? ` ${T('stats.partial')}` : ''}`, 'radio') : tile(T('list.dms'), nf(m.dm), T('stats.inChannels', { n: nf(m.channel) }))}
       ${tile(T('stats.tileSenders'), nf(m.senders), multi ? T('stats.inDays', { n: days }) : T('stats.wrote'))}
-      ${st.nodes ? tile(T('stats.tileNodes'), nf(st.nodes.heard), T('stats.ofKnown', { n: nf(st.nodes.known) })) : tile(T('stats.tileMentions'), nf(m.mentions), T('stats.ofYou'))}
+      ${fx ? tile(T('stats.tileForeign'), nf(fx.foreign), T('stats.tileForeignSub', { n: nf(foreignUniq) }), 'foreign') : st.nodes ? tile(T('stats.tileNodes'), nf(st.nodes.heard), T('stats.ofKnown', { n: nf(st.nodes.known) }), 'net') : tile(T('stats.tileMentions'), nf(m.mentions), T('stats.ofYou'))}
     </section>
     ${warn.map((w) => `<div class="banner">${esc(w)}</div>`).join('')}
     <section class="card">
@@ -290,16 +376,11 @@ function drawStats() {
       ${bucketBars(m.perBucket, st.starts, unit, T('stats.nounMsgs'))}
     </section>
     ${ownCard}
-    ${airCard}
-    ${newCard}
-    <section class="card">
-      ${head(T('stats.records'), '', 'help.records')}
-      ${records.join('') || `<div class="muted">${T('stats.quiet')}</div>`}
-      ${!m.hasMyPos ? `<div class="hint">${T('stats.needPos')}</div>` : ''}
-    </section>
+    ${sec('msgs')}
     <section class="card">
       ${head(T('list.channels'), small(T('stats.nMsgs', { n: nf(m.channel) })), 'help.channels')}
-      ${rankList(m.channels.map((c) => ({ label: c.name, n: c.n })), T('stats.noChMsgs'))}
+      ${rankList(m.channels.map((c) => ({ label: c.name, n: c.n, open: `ch:${c.index}` })), T('stats.noChMsgs'))}
+      ${m.channels.length ? more : ''}
     </section>
     <section class="card">
       ${head(T('stats.topSenders'), small(T('stats.active', { n: nf(m.senders) })), 'help.senders')}
@@ -319,12 +400,23 @@ function drawStats() {
       ${m.scopes.length ? `<div class="stat-chips"><small>Scopes${m.scopesPartial ? ` ${T('stats.asKnown')}` : ''}:</small>${m.scopes.map((x) => `<span>${esc(x.label || T('scope.none'))} ${nf(x.n)}</span>`).join('')}</div>` : ''}
       ${m.reactions == null ? `<div class="hint">${T('stats.reactNote')}</div>` : ''}
     </section>
+    ${fx ? `${sec('foreign')}${foreignCard}${talkCard}` : ''}
+    ${sec('radio')}
     ${covNote}
+    ${whyCard}
     ${pk ? `
+    <section class="card">
+      ${head(T('stats.pkTypes'), '', 'help.pkTypes')}
+      ${rankList(typeRows, T('stats.noPk'))}
+      ${fx ? more : ''}
+    </section>
     <section class="card">
       ${head(multi ? T('stats.pkPerDay') : T('stats.pkPerHour'), `<small class="chart-tip" data-default="${esc(T('stats.total', { n: nf(pk.total) }))}">${T('stats.total', { n: nf(pk.total) })}</small>`, 'help.pk')}
       ${bucketBars(pk.perBucket, st.starts, unit, T('stats.nounPk'))}
-    </section>
+      ${fx ? `<div class="sub-head">${T('stats.uniqPerBucket')}</div>${bucketBars(fx.uniqBucket, st.starts, unit, T('stats.nounPk'))}` : ''}
+    </section>` : ''}
+    ${airCard}
+    ${pk ? `
     <section class="card">
       ${head(T('stats.radio'), '', 'help.radio')}
       <div class="stat-grid">
@@ -336,10 +428,7 @@ function drawStats() {
         <div><small>${T('stats.relayCount')}</small><b>${nf(pk.relayCount)}</b></div>
       </div>
     </section>
-    <section class="card">
-      ${head(T('stats.pkTypes'), '', 'help.pkTypes')}
-      ${rankList(pk.types.map((t) => ({ label: PACKET_LABELS[t.name] || t.name, sub: PACKET_LABELS[t.name] ? t.name : '', n: t.n })), T('stats.noPk'))}
-    </section>
+    ${scopeCard}
     <section class="card">
       ${head(T('stats.howFar'), '', 'help.howFar')}
       ${rankList(hopHist, T('stats.noPk'))}
@@ -352,6 +441,13 @@ function drawStats() {
       ${head(T('stats.relays'), small(T('stats.relaysSub')), 'help.relays')}
       ${rankList(pk.relays.map((r) => ({ label: r.name || `#${r.hash}`, n: r.n, node: r.id })), T('stats.noRelay'))}
     </section>` : st.packets?.error ? `<section class="card"><div class="muted">${st.packets.error === 'forbidden' ? T('stats.pkForbidden') : T('stats.pkError', { msg: esc(st.packets.error) })}</div></section>` : ''}
+    ${sec('net')}
+    ${newCard}
+    <section class="card">
+      ${head(T('stats.records'), '', 'help.records')}
+      ${records.join('') || `<div class="muted">${T('stats.quiet')}</div>`}
+      ${!m.hasMyPos ? `<div class="hint">${T('stats.needPos')}</div>` : ''}
+    </section>
     ${st.nodes ? `
     <section class="card">
       ${head(T('stats.heardNodes'), small(T(multi ? 'stats.sinceStart' : 'stats.sinceMidnight', { n: nf(st.nodes.heard) })), 'help.heardNodes')}
@@ -360,24 +456,148 @@ function drawStats() {
     <div class="hint">${T('stats.footer', { src: esc(st.source) })}</div>`;
 }
 
-function onStatsClick(e) {
+// ---- Detailfenster (Antippen eines Blocks): Verlauf je Stunde/Tag, Tageszeit, Wege, Kennungen
+function chanBlocks(c, R) {
+  const st = S.stats;
+  const notes = [];
+  if (c.regular) notes.push(`${ic('clock')}${T('stats.autoNote', { every: everyTxt(c.every), pct: nf(c.share * 100) })}${allDay(c) ? ` ${T('stats.allDayNote', { h: nf(c.activeHours), of: nf(c.spanHours) })}` : ''}`);
+  if (c.sameSize >= 0.8 && c.n >= 6) notes.push(`${ic('box')}${T('stats.sameSizeNote', { pct: nf(c.sameSize * 100), b: nf(c.sizes[0].b) })}`);
+  if (c.twins?.length) notes.push(`${ic('warn')}${T('stats.twinNote', { hash: c.hash, name: c.twins.join(', ') })}`);
+  if (c.guess) notes.push(`${ic('check')}${T('stats.guessNote', { name: c.guess })}${c.preview ? `<q>${esc(c.preview)}</q>` : ''}`);
+  if (!c.mine && !c.guess) notes.push(`${ic('lock')}${T('stats.hashNote', { hash: c.hash })}`);
+  return `
+    ${notes.map((x) => `<div class="note">${x}</div>`).join('')}
+    <section class="card">${headT(R.unit === 'day' ? T('stats.pkPerDay') : T('stats.pkPerHour'), T('stats.total', { n: nf(c.n) }))}${bucketBars(c.bucket, st.starts, R.unit, T('stats.nounPk'))}</section>
+    ${R.unit === 'day' ? `<section class="card">${headT(T('stats.dayProfile'), T('stats.dayProfileSub'))}${hourProfile(c.hours, T('stats.nounPk'))}</section>` : ''}
+    <section class="card"><div class="stat-grid">
+      <div><small>${T('stats.fxPk')}</small><b>${nf(c.n)}</b></div>
+      <div><small>${T('stats.fxRx')}</small><b>${nf(c.rx)}${c.n ? ` <em>×${nf(c.rx / c.n, 1)}</em>` : ''}</b></div>
+      <div><small>${T('stats.avgHops')}</small><b>${nf(c.hops, 1)}</b></div>
+      <div><small>${T('stats.fxDirect')}</small><b>${nf(c.direct)}</b></div>
+      <div><small>${T('stats.fxFirst')}</small><b>${when(c.first, R)}</b></div>
+      <div><small>${T('stats.fxLast')}</small><b>${when(c.last, R)}</b></div>
+      ${c.every ? `<div><small>${T('stats.fxEvery')}</small><b>${esc(everyTxt(c.every))}</b></div>` : ''}
+      <div><small>${T('stats.fxHours')}</small><b>${nf(c.activeHours)} / ${nf(c.spanHours)}</b></div>
+      ${c.data ? `<div><small>${T('pkt.grpData')}</small><b>${nf(c.data)}</b></div>` : ''}
+    </div>
+    <div class="stat-chips"><small>Scopes:</small>${c.scopes.map((x) => `<span>${esc(scopeTxt(x.scope))} ${nf(x.n)}</span>`).join('')}</div>
+    ${c.sizes.length ? `<div class="stat-chips"><small>${T('stats.fxSizes')}:</small>${c.sizes.map((x) => `<span>${nf(x.b)} B · ${nf(x.n)}</span>`).join('')}</div>` : ''}
+    </section>
+    <section class="card">${head2(T('stats.firstHop'), 'help.firstHop')}${nodeRows(c.firstHop, T('stats.fxOnlyDirect'))}</section>
+    <section class="card">${head2(T('stats.lastHop'), 'help.lastHop')}${nodeRows(c.lastHop, T('stats.fxOnlyDirect'))}</section>
+    ${!c.mine && c.canGuess && !c.guess ? `
+    <section class="card guess">
+      ${head2(T('stats.guessTitle'), '')}
+      <p class="muted">${T('stats.guessHelp')}</p>
+      <div class="mgr-add"><label class="adm-field"><input id="guess-in" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${esc(T('stats.guessPh'))}" maxlength="400"></label>
+      <button class="pill" data-guess="${esc(c.hash)}">${T('stats.guessBtn')}</button></div>
+      <div id="guess-out" aria-live="polite"></div>
+    </section>` : ''}`;
+}
+// Zeitpunkt: bei mehreren Tagen mit Tag
+const when = (t, R) => (R.unit === 'day' ? `${esc(bucketLabel(t, 'day'))} ${hm(t)}` : hm(t));
+const head2 = (title, help) => `<div class="card-head"><b>${title}</b>${help ? `<span class="card-head-r"><button class="help-btn" data-help aria-expanded="false" aria-label="${esc(T('stats.helpAria'))}">?</button></span>` : ''}</div>${help ? `<div class="card-help" hidden>${esc(T(help))}</div>` : ''}`;
+
+function openDetail(key) {
+  const st = S.stats; const R = S.statRange;
+  const fx = fxOf(st);
+  if (!st || !R) return;
+  const [kind, id] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
+  let title = ''; let sub = ''; let body = '';
+  if (kind === 'fch') {
+    const c = fx?.chans.find((x) => x.hash === id);
+    if (!c) return;
+    title = chanTitle(c); sub = `${T('stats.chanHashShort', { hash: c.hash })} · ${chanSub(c)}`;
+    body = chanBlocks(c, R);
+  } else if (kind === 'ch') {
+    const ch = st.msgs.channels.find((x) => String(x.index) === id);
+    if (!ch) return;
+    const c = fx?.chans.find((x) => x.mine && String(x.index) === id);
+    title = ch.name; sub = T('stats.nMsgs', { n: nf(ch.n) }) + (c ? ` · ${T('stats.chanHashShort', { hash: c.hash })}` : '');
+    body = `${ch.bucket ? `<section class="card">${headT(R.unit === 'day' ? T('stats.msgsPerDay') : T('stats.msgsPerHour'), T('stats.total', { n: nf(ch.n) }))}${bucketBars(ch.bucket, st.starts, R.unit, T('stats.nounMsgs'))}</section>` : ''}${c ? chanBlocks(c, R) : ''}`;
+  } else if (kind === 'type') {
+    const t = fx?.types.find((x) => x.name === id);
+    if (!t) return;
+    title = pkLabel(t.name); sub = t.name;
+    body = `
+      ${PACKET_HELP[t.name] ? `<div class="note">${ic('info')}${esc(PACKET_HELP[t.name])}</div>` : ''}
+      <section class="card">${headT(T('stats.uniqPer', { unit: T(R.unit === 'day' ? 'stats.perDayWord' : 'stats.perHourWord') }), T('stats.total', { n: nf(t.uniq) }))}${bucketBars(t.bucket, st.starts, R.unit, T('stats.nounPk'))}</section>
+      <section class="card"><div class="stat-grid">
+        <div><small>${T('stats.fxRx')}</small><b>${nf(t.n)}</b></div>
+        <div><small>${T('stats.fxPk')}</small><b>${nf(t.uniq)}</b></div>
+        ${t.uniq ? `<div><small>${T('stats.fxCopy')}</small><b>×${nf(t.n / t.uniq, 1)}</b></div>` : ''}
+        <div><small>${T('stats.avgHops')}</small><b>${nf(t.hops, 1)}</b></div>
+        ${t.bytes ? `<div><small>${T('stats.fxBytes')}</small><b>${nf(t.bytes)} B</b></div>` : ''}
+      </div>
+      ${t.routes.length ? `<div class="stat-chips"><small>${T('stats.fxRoutes')}:</small>${t.routes.map((r) => `<span>${esc(r.r === 'FLOOD' ? T('stats.floodPk') : r.r === 'DIRECT' ? T('stats.directPk') : r.r)} ${nf(r.n)}</span>`).join('')}</div>` : ''}
+      </section>
+      ${t.pairs.length ? `<section class="card">${head2(T('stats.fxPairs'), 'help.fxPairs')}${rankList(t.pairs.map((x) => ({ label: `${hashTxt(x.src)} → ${hashTxt(x.dst)}`, n: x.n })), '')}</section>` : ''}
+      ${t.src.length ? `<section class="card">${head2(t.name === 'ANON_REQ' ? T('stats.fxSrcAnon') : T('stats.fxSrc'), 'help.fxHash')}${nodeRows(t.src, '')}</section>` : ''}
+      ${t.dst.length ? `<section class="card">${head2(T('stats.fxDst'), '')}${nodeRows(t.dst, '')}</section>` : ''}`;
+  } else if (kind === 'talk') {
+    const x = fx?.talkers[Number(id)];
+    if (!x) return;
+    title = `${hashTxt(x.src)} → ${hashTxt(x.dst)}`; sub = `${pkLabel(x.kind)} · ${everyTxt(x.every)}`;
+    body = `
+      <div class="note">${ic('clock')}${T('stats.talkNote', { kind: pkLabel(x.kind), every: everyTxt(x.every), pct: nf(x.share * 100), n: nf(x.n) })}</div>
+      ${PACKET_HELP[x.kind] ? `<div class="note">${ic('info')}${esc(PACKET_HELP[x.kind])}</div>` : ''}
+      <section class="card">${head2(T('stats.fxSrc'), 'help.fxHash')}${nodeRows([{ ...x.src, n: x.n }], '')}</section>
+      <section class="card">${head2(T('stats.fxDst'), '')}${nodeRows([{ ...x.dst, n: x.n }], '')}</section>
+      <div class="hint">${T('stats.fxLastSeen', { time: when(x.last, R) })}</div>`;
+  } else return;
+  openSheet(`<div class="sheet-title">${esc(title)}<small>${esc(sub)}</small></div><div class="stat-sheet">${body}</div>
+    <button class="sheet-btn cancel" data-close>${T('common.close')}</button>`, onSheetClick);
+}
+
+async function onSheetClick(e) {
+  const g = e.target.closest('[data-guess]');
+  if (g) {
+    const inp = $('#guess-in'); const out = $('#guess-out');
+    const names = (inp?.value || '').split(/[\s,;]+/).filter(Boolean);
+    if (!names.length) { inp?.focus(); return; }
+    g.disabled = true; out.textContent = T('stats.guessBusy');
+    try {
+      const r = await api('/api/stats/channel-guess', { method: 'POST', body: { hash: g.dataset.guess, names } });
+      out.innerHTML = r.hits.length
+        ? r.hits.map((h) => `<div class="note ok">${ic('check')}${T('stats.guessHit', { name: esc(h.name) })}${h.preview ? `<q>${esc(h.preview)}</q>` : ''}</div>`).join('')
+        : `<div class="muted">${T('stats.guessMiss', { n: r.checked, num: nf(r.checked) })}</div>`;
+      if (r.hits.length) { const c = fxOf(S.stats)?.chans.find((x) => x.hash === g.dataset.guess); if (c) { c.guess = r.hits[0].name; c.preview = r.hits[0].preview; } drawStats(); }
+    } catch (err) { out.textContent = err.message; } finally { g.disabled = false; }
+    return;
+  }
+  const nd = e.target.closest('[data-stat-node]');
+  if (nd) { closeSheet(); go('node', nd.dataset.statNode); return; }
+  statTaps(e);
+}
+
+// Erklärung auf-/zuklappen und Balken antippen (Seite und Detailfenster)
+function statTaps(e) {
   const hb = e.target.closest('[data-help]');
   if (hb) {
     const box = hb.closest('.card-head, .sub-head').nextElementSibling;
     if (box?.classList.contains('card-help')) { box.hidden = !box.hidden; hb.setAttribute('aria-expanded', String(!box.hidden)); }
-    return;
+    return true;
   }
   const bar = e.target.closest('.hbar');
   if (bar) {
     const tip = bar.closest('.card').querySelector('.chart-tip');
     const on = !bar.classList.contains('sel');
-    bar.parentElement.querySelectorAll('.sel').forEach((x) => x.classList.remove('sel'));
+    bar.closest('.card').querySelectorAll('.hbar.sel').forEach((x) => x.classList.remove('sel'));
     bar.classList.toggle('sel', on);
     if (tip) tip.textContent = on ? bar.dataset.tip : tip.dataset.default;
-    return;
+    return true;
   }
+  return false;
+}
+
+function onStatsClick(e) {
+  if (statTaps(e)) return;
+  const j = e.target.closest('[data-jump]');
+  if (j) { document.getElementById(`sec-${j.dataset.jump}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
   const mb = e.target.closest('[data-stat-map]');
   if (mb) { showOnMap(S.statFocus[Number(mb.dataset.statMap)]); return; }
+  const op = e.target.closest('[data-open]');
+  if (op) { openDetail(op.dataset.open); return; }
   const nd = e.target.closest('[data-stat-node]');
   if (nd) go('node', nd.dataset.statNode);
 }
