@@ -7,7 +7,7 @@
  * Gespeichert wird nichts außer den Push-Abos (max. 10, siehe push.js) und den Einstellungen aus der App
  * (settings.js); alles andere liegt nur im Speicher.
  */
-const VERSION = '1.11.0';
+const VERSION = '1.11.1';
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -1834,11 +1834,13 @@ function forensicsOut(f, from, to) {
     if (!r.regular) continue;
     talkers.push({ kind: x.kind, src: x.label.pk ? hashLabel(x.label.pk) : hashLabel(x.label.src), dst: hashLabel(x.label.dst), n: x.n, every: r.every, share: r.share, activeHours: r.hours, last: Math.max(...x.times) });
   }
-  for (const c of chans) if (!c.mine && c.regular) talkers.push({ kind: 'GRP', hash: c.hash, guess: c.guess, n: c.n, every: c.every, share: c.share, activeHours: c.activeHours, last: c.last, scope: c.scopes[0]?.scope ?? null });
   talkers.sort((a, b) => b.n - a.n);
+  // Fremde Kanäle im festen Takt immer mitliefern, auch wenn sie wenig senden (stündliche Bake = wenige Pakete)
+  const out = chans.slice(0, 40);
+  out.push(...chans.slice(40).filter((c) => !c.mine && c.regular).slice(0, 10));
   return {
     total: [...f.types.values()].reduce((s, x) => s + x.n, 0), decoded: f.decoded, uniq: f.uniq, uniqBucket: f.uniqBucket, copies, full: f.full,
-    types, chans: chans.slice(0, 40), foreign: chans.filter((c) => !c.mine).length, talkers: talkers.slice(0, 12),
+    types, chans: out, foreign: chans.filter((c) => !c.mine).length, talkers: talkers.slice(0, 12),
     scopes: scopeRows(f.scopes), hashSizes: [1, 2, 3].map((b) => ({ bytes: b, n: f.hashSizes.get(b) || 0 })).filter((x) => x.n),
   };
 }

@@ -161,8 +161,11 @@ export function glanceLines(st) {
   else if (reps.length) { const top = [...reps].sort((a, b) => b.tx.pct - a.tx.pct)[0]; out.push(['check', T('stats.gRepOk', { name: top.name, pct: pct(top.tx.pct) })]); }
   const fx = fxOf(st);
   if (fx?.decoded && fx.uniq) out.push(['repeat', T('stats.gCopies', { rx: nf(fx.total), uniq: nf(fx.uniq), x: nf(fx.decoded / fx.uniq, 1) })]);
-  const bot = fx?.chans.find((c) => !c.mine && c.regular);
-  if (bot) out.push(['lock', T('stats.gAuto', { name: chanTitle(bot), every: everyTxt(bot.every) })]);
+  const bots = fx ? fx.chans.filter((c) => !c.mine && c.regular) : [];
+  if (bots.length === 1) out.push(['lock', T('stats.gAuto', { name: chanTitle(bots[0]), every: everyTxt(bots[0].every) })]);
+  else if (bots.length > 1) out.push(['lock', T('stats.gAutoN', { k: bots.length, name: chanTitle(bots[0]), every: everyTxt(bots[0].every) })]);
+  const tk = fx ? talkGroups(fx)[0] : null;
+  if (tk) out.push(['clock', T('stats.gTalk', { say: talkSay(tk), every: everyTxt(tk.every), n: nf(tk.n) })]);
   return out;
 }
 
@@ -172,7 +175,25 @@ const PACKET_HELP = {
   ADVERT: T('pktx.advert'), GRP_TXT: T('pktx.grpTxt'), GRP_DATA: T('pktx.grpData'), TXT_MSG: T('pktx.txtMsg'), ACK: T('pktx.ack'), PATH: T('pktx.path'),
   REQ: T('pktx.req'), RESPONSE: T('pktx.response'), ANON_REQ: T('pktx.anonReq'), TRACE: T('pktx.trace'), MULTIPART: T('pktx.multipart'), CONTROL: T('pktx.control'),
 };
-const pkLabel = (name) => PACKET_LABELS[name] || name;
+const pkLabel = (name) => PACKET_LABELS[name] || (/^#\d+$/.test(name) ? T('stats.typeUnknown', { n: name.slice(1) }) : name);
+// Ein Satz in Alltagssprache je Paket-Typ (in der Liste unter dem Namen)
+const PACKET_SHORT = {
+  ADVERT: 'pkts.advert', GRP_TXT: 'pkts.grpTxt', GRP_DATA: 'pkts.grpData', TXT_MSG: 'pkts.txtMsg', ACK: 'pkts.ack', PATH: 'pkts.path', REQ: 'pkts.req',
+  RESPONSE: 'pkts.response', ANON_REQ: 'pkts.anonReq', TRACE: 'pkts.trace', MULTIPART: 'pkts.multipart', CONTROL: 'pkts.control', RAW_CUSTOM: 'pkts.rawCustom',
+};
+const pkShort = (name) => (PACKET_SHORT[name] ? T(PACKET_SHORT[name]) : T('pkts.unknown'));
+// Regelmäßige Sender: gleicher Absender, gleiche Art, ähnlicher Takt = eine Automatik (z. B. ein Skript fragt 3 Repeater ab)
+function talkGroups(fx) {
+  const groups = [];
+  for (const x of fx.talkers) {
+    if (x.kind === 'GRP') continue;
+    const g = groups.find((y) => y.kind === x.kind && y.src.hash === x.src.hash && Math.abs(y.every - x.every) <= y.every * 0.25);
+    if (g) { g.list.push(x); g.n += x.n; g.last = Math.max(g.last, x.last); } else groups.push({ kind: x.kind, src: x.src, every: x.every, n: x.n, last: x.last, list: [x] });
+  }
+  return groups.sort((a, b) => b.n - a.n);
+}
+const shortId = (h) => h.name || `#${h.hash}`;
+const talkSay = (g) => T(`stats.say.${g.kind}`, { a: shortId(g.src), b: g.list.length > 1 ? T('stats.nDevices', { n: g.list.length, num: g.list.length }) : shortId(g.list[0].dst) });
 const everyTxt = (ms) => (!ms ? '' : ms < 90000 ? T('stats.everySec', { n: Math.round(ms / 1000) }) : ms < 5400000 ? T('stats.everyMin', { n: Math.round(ms / 60000) }) : T('stats.everyHour', { n: nf(ms / 3600000, ms < 36000000 ? 1 : 0) }));
 const scopeTxt = (s) => (s === '' || s == null ? T('scope.none') : s === '?' ? T('stats.scopeOther') : `🔒 ${s}`);
 // Kennung eines Geräts: Name, wenn eindeutig; sonst Hash (+ Zahl der passenden Geräte)
@@ -181,7 +202,7 @@ const chanTitle = (c) => (c.mine ? c.name || channelName(c.index) : c.guess ? `#
 const allDay = (c) => c.activeHours >= Math.max(3, c.spanHours * 0.8);
 function chanSub(c) {
   const bits = [scopeTxt(c.scopes[0]?.scope)];
-  if (c.regular) bits.push(`${everyTxt(c.every)}${allDay(c) ? ` · ${T('stats.allDay')}` : ''} · ${T('stats.auto')}`);
+  if (c.regular) bits.push(`${everyTxt(c.every)}${allDay(c) ? ` · ${T('stats.allDay')}` : ''}`);
   else if (c.n >= 3) bits.push(T('stats.irregular'));
   return bits.join(' · ');
 }
@@ -331,20 +352,26 @@ function drawStats() {
       ${fx.full ? `<div class="hint">${T('stats.fxFull')}</div>` : ''}
     </section>` : '';
   const typeRows = fx
-    ? fx.types.map((t) => ({ label: pkLabel(t.name), sub: t.uniq && t.n > t.uniq ? T('stats.typeSub', { u: nf(t.uniq), x: nf(t.n / t.uniq, 1) }) : t.name, n: t.n, open: `type:${t.name}` }))
+    ? fx.types.map((t) => ({ label: pkLabel(t.name), sub: [pkShort(t.name), t.uniq && t.n / t.uniq >= 1.1 ? T('stats.typeX', { x: nf(t.n / t.uniq, 1) }) : ''].filter(Boolean).join(' · '), n: t.n, open: `type:${t.name}` }))
     : (pk?.types || []).map((t) => ({ label: pkLabel(t.name), sub: PACKET_LABELS[t.name] ? t.name : '', n: t.n }));
   const foreignCard = fx ? `
     <section class="card">
       ${head(T('stats.foreignTitle'), small(T('stats.foreignSub', { n: fx.foreign, num: nf(fx.foreign) })), 'help.foreign')}
-      ${rankList(foreign.slice(0, 6).map((c) => ({ label: chanTitle(c), sub: chanSub(c), n: c.n, open: `fch:${c.hash}`, badge: c.regular ? T('stats.autoBadge') : '' })), T('stats.foreignNone'))}
+      ${(() => {
+        const row = (c) => ({ label: chanTitle(c), sub: chanSub(c), n: c.n, open: `fch:${c.hash}`, badge: c.regular ? T('stats.autoBadge') : '' });
+        const auto = foreign.filter((c) => c.regular).slice(0, 4);
+        const busy = foreign.filter((c) => !c.regular).slice(0, auto.length ? 5 : 6);
+        if (!auto.length) return rankList(busy.map(row), T('stats.foreignNone'));
+        return `<div class="sub-head">${T('stats.foreignAuto')}</div>${rankList(auto.map(row), '')}${busy.length ? `<div class="sub-head">${T('stats.foreignBusy')}</div>${rankList(busy.map(row), '')}` : ''}`;
+      })()}
       ${foreign.length ? more : ''}
     </section>` : '';
-  const talkLabel = (x) => (x.kind === 'GRP' ? (x.guess ? `#${x.guess}` : T('stats.chanHash', { hash: x.hash })) : `${hashTxt(x.src)} → ${hashTxt(x.dst)}`);
-  const talkSub = (x) => [x.kind === 'GRP' ? pkLabel('GRP_TXT') : pkLabel(x.kind), everyTxt(x.every), x.kind === 'GRP' && x.scope != null ? scopeTxt(x.scope) : ''].filter(Boolean).join(' · ');
+  const talks = fx ? talkGroups(fx) : [];
   const talkCard = fx ? `
     <section class="card">
       ${head(T('stats.talkTitle'), '', 'help.talk')}
-      ${rankList(fx.talkers.slice(0, 8).map((x, i) => ({ label: talkLabel(x), sub: talkSub(x), n: x.n, open: x.kind === 'GRP' ? `fch:${x.hash}` : `talk:${i}` })), T('stats.talkNone'))}
+      ${rankList(talks.slice(0, 6).map((g, i) => ({ label: talkSay(g), sub: `${everyTxt(g.every)} · ${T('stats.lastAt', { time: when(g.last, R) })}`, n: g.n, open: `talk:${i}` })), T('stats.talkNone'))}
+      ${talks.length ? more : ''}
     </section>` : '';
   const scopeCard = fx && fx.scopes.length ? `
     <section class="card">
@@ -535,15 +562,16 @@ function openDetail(key) {
       ${t.src.length ? `<section class="card">${head2(t.name === 'ANON_REQ' ? T('stats.fxSrcAnon') : T('stats.fxSrc'), 'help.fxHash')}${nodeRows(t.src, '')}</section>` : ''}
       ${t.dst.length ? `<section class="card">${head2(T('stats.fxDst'), '')}${nodeRows(t.dst, '')}</section>` : ''}`;
   } else if (kind === 'talk') {
-    const x = fx?.talkers[Number(id)];
-    if (!x) return;
-    title = `${hashTxt(x.src)} → ${hashTxt(x.dst)}`; sub = `${pkLabel(x.kind)} · ${everyTxt(x.every)}`;
+    const g = fx ? talkGroups(fx)[Number(id)] : null;
+    if (!g) return;
+    const share = g.list.reduce((a, x) => a + x.share * x.n, 0) / g.n;
+    title = talkSay(g); sub = `${pkLabel(g.kind)} · ${everyTxt(g.every)}`;
     body = `
-      <div class="note">${ic('clock')}${T('stats.talkNote', { kind: pkLabel(x.kind), every: everyTxt(x.every), pct: nf(x.share * 100), n: nf(x.n) })}</div>
-      ${PACKET_HELP[x.kind] ? `<div class="note">${ic('info')}${esc(PACKET_HELP[x.kind])}</div>` : ''}
-      <section class="card">${head2(T('stats.fxSrc'), 'help.fxHash')}${nodeRows([{ ...x.src, n: x.n }], '')}</section>
-      <section class="card">${head2(T('stats.fxDst'), '')}${nodeRows([{ ...x.dst, n: x.n }], '')}</section>
-      <div class="hint">${T('stats.fxLastSeen', { time: when(x.last, R) })}</div>`;
+      <div class="note">${ic('clock')}${T('stats.talkNote', { kind: pkLabel(g.kind), every: everyTxt(g.every), pct: nf(share * 100), n: nf(g.n) })}</div>
+      ${PACKET_HELP[g.kind] ? `<div class="note">${ic('info')}${esc(PACKET_HELP[g.kind])}</div>` : ''}
+      <section class="card">${head2(T('stats.fxSrc'), 'help.fxHash')}${nodeRows([{ ...g.src, n: g.n }], '')}</section>
+      <section class="card">${head2(T('stats.fxDst'), '')}${nodeRows(g.list.map((x) => ({ ...x.dst, n: x.n })), '')}</section>
+      <div class="hint">${T('stats.fxLastSeen', { time: when(g.last, R) })}</div>`;
   } else return;
   openSheet(`<div class="sheet-title">${esc(title)}<small>${esc(sub)}</small></div><div class="stat-sheet">${body}</div>
     <button class="sheet-btn cancel" data-close>${T('common.close')}</button>`, onSheetClick);

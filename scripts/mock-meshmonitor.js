@@ -165,6 +165,8 @@ if (process.env.MOCK_PROTO === 'meshcore') {
     for (let i = 0; i < 5; i++) { const t = mid.getTime() + (i + 1) * 7200000 + 1234000; if (t < fxTo) fxPkt(t, 5, ['91'], grpEnc(tagSecret('#lichtung'), t, `Fuchs: Lagerfeuer heute ${i}`), null, 3); }
     // 4) Regelmäßige Abfrage: Kennung e1 fragt alle 15 Min. RPT Nordhang (b4) ab
     for (let t = mid.getTime() + 60000, i = 0; t < fxTo; t += 900000, i++) fxPkt(t, 0, ['b3'], Buffer.concat([Buffer.from([0xb4, 0xe1]), crypto.createHash('md5').update(String(t)).digest()]), null, 4);
+    // … und im selben Takt auch RPT Hafen (b3) – eine Automatik, die zwei Repeater überwacht
+    for (let t = mid.getTime() + 90000; t < fxTo; t += 900000) fxPkt(t, 0, ['b4'], Buffer.concat([Buffer.from([0xb3, 0xe1]), crypto.createHash('md5').update(`h${t}`).digest()]), null, 2);
     packets.sort((x, y) => y.timestamp - x.timestamp);
   }
   // Live-Verkehr: alle 0,7–2 s ein neues Paket (MOCK_LIVE=0 schaltet ab)
