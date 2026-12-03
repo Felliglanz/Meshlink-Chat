@@ -252,10 +252,10 @@
   "heard.none": "Kein Repeater gehört",
   "heard.noneLong": "Kein Repeater hat diese Nachricht hörbar weitergesendet.",
   "heard.posTitle": "Position im Weg",
-  "heard.directHead": "Über festen Weg weitergegeben",
+  "heard.directHead": "Gehört auf dem festen Weg",
   "heard.directVia": "Erster Repeater im Weg",
-  "heard.restPath": "danach: {path}",
-  "heard.directNote": "Der SNR gilt für den Repeater, der weitergegeben hat. Die gehörte Kopie nennt nur noch den Rest des Wegs.",
+  "heard.restPath": "weiter über {path} zum Empfänger",
+  "heard.directNote": "Diesen Repeater hat dein Gerät beim Weitergeben gehört (SNR = wie gut du ihn empfängst). Darunter der restliche gelernte Weg.",
   "heard.selfHead": {
     "one": "Selbst gehört · {n} Repeater",
     "other": "Selbst gehört · {n} Repeater"

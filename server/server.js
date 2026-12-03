@@ -7,7 +7,7 @@
  * Gespeichert wird nichts außer den Push-Abos (max. 10, siehe push.js) und den Einstellungen aus der App
  * (settings.js); alles andere liegt nur im Speicher.
  */
-const VERSION = '1.11.1';
+const VERSION = '1.11.2';
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -297,6 +297,7 @@ const state = {
   dmHeard: new Map(), // msgId -> [{hash, name, snr, hops}] – eigene DMs, von MeshMonitor (heardBy, ab 4.17.3)
   dmEcho: new Map(), // msgId -> {mode, heard, direct} – gehörte Kopien einer eigenen DM, nach Flood/festem Weg getrennt (Paket-Log)
   dmRoute: new Map(), // msgId -> {hops, flood} – Weg einer zugestellten eigenen DM (Kontakt-Pfad nach dem ACK); null = schon versucht
+  dmSentRoute: new Map(), // msgId -> [{hash, name}] – gespeicherter Weg des Kontakts beim Senden (darüber ging die DM raus)
   dmHeardDirty: new Set(),
   resendMeta: new Map(), // eigene Nachricht -> { n, last }: Wiederholungen laut MeshMonitor (auch automatische)
   resendDirty: new Set(),
@@ -553,6 +554,7 @@ async function pollMessages() {
   if (state.dmHeard.size > 500) for (const id of state.dmHeard.keys()) if (!state.msgs.has(id)) state.dmHeard.delete(id);
   if (state.dmEcho.size > 500) for (const id of state.dmEcho.keys()) if (!state.msgs.has(id)) state.dmEcho.delete(id);
   if (state.dmRoute.size > 500) for (const id of state.dmRoute.keys()) if (!state.msgs.has(id)) state.dmRoute.delete(id);
+  if (state.dmSentRoute.size > 500) for (const id of state.dmSentRoute.keys()) if (!state.msgs.has(id)) state.dmSentRoute.delete(id);
   if (state.source.protocol === 'meshcore') scheduleDmRoutes();
   if (state.reactions.size > 3000) for (const id of state.reactions.keys()) if (!state.msgs.has(id)) state.reactions.delete(id);
   if (state.scopes.size > 3000) for (const id of state.scopes.keys()) if (!state.msgs.has(id)) state.scopes.delete(id);
@@ -1954,6 +1956,17 @@ function directVia(route, rest) {
   }
   return null;
 }
+// Weg, über den die DM rausging: beim Senden gemerkt, sonst der Weg nach dem ACK, sonst der jetzt gespeicherte Weg
+async function echoRoute(id, m) {
+  const sent = state.dmSentRoute.get(id);
+  if (sent?.length) return sent;
+  const after = state.dmRoute.get(id)?.hops;
+  if (after?.length) return after;
+  const pk = pkOf(m.to);
+  const c = pk ? await companionContact(pk).catch(() => null) : null;
+  const hops = c ? contactRoute(c).hops : [];
+  return hops.length ? hops.map((h) => ({ hash: h, name: nameForHash(h) })) : null;
+}
 async function classifyDmEcho(id) {
   const e = state.msgs.get(id);
   const list = state.dmHeard.get(id) || [];
@@ -1967,7 +1980,7 @@ async function classifyDmEcho(id) {
   const src = mePk.slice(0, 2);
   const flood = new Map();
   const direct = new Map();
-  const route = state.dmRoute.get(id)?.hops || null;
+  const route = await echoRoute(id, m);
   for (const p of asArray(j, 'packets')) {
     const t = toMs(p.timestamp);
     if (!t || !inWin(t)) continue;
@@ -2187,7 +2200,7 @@ async function switchSource(id) {
   });
   state.myNames = new Set(cfg.myName ? [cfg.myName] : []);
   live.buf = []; live.seen.clear(); live.since = Date.now() - 5000; // Live-Pakete der alten Quelle nicht weiter zeigen
-  for (const c of [state.msgs, state.chHeard, state.chHeardDirty, state.channelKeys, state.otherNames, state.pkIndex, state.reactions, state.scopes, state.delivery, state.resendMeta, state.dmHeard, state.dmRoute, state.dmEcho, state.resendAt, state.read]) c.clear();
+  for (const c of [state.msgs, state.chHeard, state.chHeardDirty, state.channelKeys, state.otherNames, state.pkIndex, state.reactions, state.scopes, state.delivery, state.resendMeta, state.dmHeard, state.dmRoute, state.dmSentRoute, state.dmEcho, state.resendAt, state.read]) c.clear();
   guessedNames.clear(); packetAccs.clear(); // Statistik-Forensik der alten Quelle vergessen
   await tick();
   broadcast('reset', { source: state.source });
@@ -2448,11 +2461,22 @@ async function handleApi(req, res, url) {
     if (!b.to && typeof b.scope === 'string' && b.scope.length <= 63) body.scope = b.scope.replace(/[^0-9A-Za-z-]/g, '');
     if (state.source.protocol === 'meshcore') { delete body.replyId; delete body.emoji; }
     let flood = null;
-    if (b.to && state.source.protocol === 'meshcore') flood = await prepareDmPath(pkOf(b.to));
+    let sentHops = null;
+    if (b.to && state.source.protocol === 'meshcore') {
+      flood = await prepareDmPath(pkOf(b.to));
+      // Bleibt der Weg, geht die DM über ihn raus: merken, damit sich später der weitergebende Repeater benennen lässt
+      if (!flood) {
+        const c = await companionContact(pkOf(b.to), true).catch(() => null);
+        const hops = c ? contactRoute(c).hops : [];
+        if (hops.length) sentHops = hops.map((h) => ({ hash: h, name: nameForHash(h) }));
+      }
+    }
     try {
       // MeshMonitor antwortet erst, wenn der Companion die Nachricht angenommen hat – ist das Gerät beschäftigt
       // (Repeater-Anmeldung, Warteschlange), dauert das. Darum großzügig warten.
       const r = unwrap(await mm(`${sp()}/messages`, { method: 'POST', body, timeout: SEND_TIMEOUT_MS }));
+      const newId = r?.messageId ?? r?.id;
+      if (sentHops && newId != null) state.dmSentRoute.set(String(newId), sentHops);
       setTimeout(() => schedule(0), 300);
       setTimeout(() => schedule(0), 2500);
       return send(res, 200, { ok: true, id: r?.messageId ?? r?.id ?? null, result: r, flood });

@@ -11,7 +11,7 @@ MeshLink Chat sits on top of your [MeshMonitor](https://github.com/Yeraze/meshmo
 chat app with a map, live packets, a packet analyzer and push notifications.
 Built for **MeshCore**. Meshtastic sources get the basics (chat, contacts, map).
 
-`v1.11.1` · English & Deutsch · no npm dependencies · no build step · MIT license
+`v1.11.2` · English & Deutsch · no npm dependencies · no build step · MIT license · [Changelog](CHANGELOG.md)
 
 </div>
 
@@ -180,7 +180,7 @@ journalctl -u meshlink-chat -f                                # follow the log
 
 Open apps reload by themselves after an update. If you only want to change the configuration:
 `nano /opt/meshlink-chat/.env` and then `/opt/meshlink-chat/install.sh --update`. Back to an older version:
-`git checkout <tag or commit>` and then `./install.sh --update`.
+`git checkout <tag or commit>` and then `./install.sh --update`. What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 
 <details>
 <summary><b>All settings in the <code>.env</code></b></summary>

@@ -252,10 +252,10 @@
   "heard.none": "No repeater heard",
   "heard.noneLong": "No repeater was heard forwarding this message.",
   "heard.posTitle": "Position in the path",
-  "heard.directHead": "Passed on along a fixed route",
+  "heard.directHead": "Heard on the fixed route",
   "heard.directVia": "First repeater on the route",
-  "heard.restPath": "then: {path}",
-  "heard.directNote": "The SNR is for the repeater that passed it on. The heard copy only names the rest of the route.",
+  "heard.restPath": "then via {path} to the recipient",
+  "heard.directNote": "Your device heard this repeater passing it on (SNR = how well you receive it). Below it, the rest of the learned route.",
   "heard.selfHead": {
     "one": "Heard yourself · {n} repeater",
     "other": "Heard yourself · {n} repeaters"
