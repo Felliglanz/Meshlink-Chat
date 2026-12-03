@@ -7,7 +7,7 @@
  * Gespeichert wird nichts außer den Push-Abos (max. 10, siehe push.js) und den Einstellungen aus der App
  * (settings.js); alles andere liegt nur im Speicher.
  */
-const VERSION = '1.11.2';
+const VERSION = '1.12.0';
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -1799,6 +1799,7 @@ function knownChannelHashes() {
 }
 // Gefundene Namen fremder Hashtag-Kanäle (nur im Speicher; Hash -> Name), damit die App sie nicht neu prüfen muss
 const guessedNames = new Map();
+const guessedVia = new Map(); // Kennung -> wie gefunden: list | mention | test (für den Hinweis in „Kanäle im Netz“)
 function forensicsOut(f, from, to) {
   if (!f || !f.decoded) return null;
   const copies = fx.finishCopies(f);
@@ -1847,6 +1848,90 @@ function forensicsOut(f, from, to) {
   };
 }
 // Gespeicherte Paketproben eines fremden Kanals aus den aktuellen Zählungen (nur im Speicher)
+// ---------------------------------------------------------------- Kanäle im Netz (☰): fremde Hashtag-Kanäle
+// Der Name eines Kanals wird nie gefunkt, nur 1 Byte Kennung. Ein Hashtag-Kanal hat den Schlüssel sha256("#name"),
+// darum lassen sich Namen prüfen: passt bei einem echten Paket MAC und Entschlüsselung, ist der Name sicher.
+// Geprüft werden häufige Namen, Scopes/Regionen und Hashtags, die in lesbaren Nachrichten erwähnt werden.
+// Alles aus dem Paket-Log der letzten 24 Std., frisch berechnet und nur im Speicher.
+const tagHashMemo = new Map(); // Name -> Kanal-Kennung (spart das doppelte SHA-256 bei jedem Öffnen)
+function tagHash(name) {
+  let h = tagHashMemo.get(name);
+  if (!h) {
+    h = fx.channelHashOf(fx.hashtagSecret(name));
+    tagHashMemo.set(name, h);
+    if (tagHashMemo.size > 5000) tagHashMemo.delete(tagHashMemo.keys().next().value);
+  }
+  return h;
+}
+// "Absender: Text" einer Kanalnachricht trennen
+function splitSender(text) {
+  const i = text.indexOf(': ');
+  return i > 0 && i <= 40 ? { from: text.slice(0, i), text: text.slice(i + 2) } : { from: null, text };
+}
+async function netChannels(tzMin) {
+  const HOUR = 3600000;
+  const from = Math.floor((Date.now() - 24 * HOUR) / HOUR) * HOUR; // auf die Stunde: dieselbe Zählung läuft weiter
+  const starts = Array.from({ length: 25 }, (_, i) => from + i * HOUR);
+  const e = await packetStats(from, Date.now() + HOUR, starts, null, tzMin);
+  const f = e.acc.fx;
+  const known = knownChannelHashes();
+  const ownNames = new Set(state.channels.map((c) => str(c.name).toLowerCase().replace(/^#/, '')).filter(Boolean));
+  // Kandidaten: häufige Namen, Scopes/Regionen, schon gefundene Namen und erwähnte Hashtags (eigene Kanäle + fremde Vorschau)
+  const mentioned = new Set();
+  for (const { msg } of state.msgs.values()) if (!msg.dm) for (const n of fx.hashtagsIn(msg.text)) mentioned.add(n);
+  const cands = new Set([...fx.COMMON_TAGS, ...(await scopeCandidates().catch(() => [])).map((n) => n.toLowerCase()), ...guessedNames.values(), ...mentioned]);
+  // Eigen = MeshMonitor hat entschlüsselt oder einer deiner Schlüssel passt (gleiche Kennung kann auch fremd sein)
+  const ownKeys = new Map();
+  for (const [, hex] of state.channelKeys) if (/^[0-9a-f]{32}$/i.test(hex)) { const k = Buffer.from(hex, 'hex'); const h = fx.channelHashOf(k); ownKeys.set(h, [...(ownKeys.get(h) || []), k]); }
+  const isOwn = (c) => c.decrypted > 0 || (ownKeys.get(c.hash) || []).some((k) => [...c.samples, ...c.recent.map((r) => r.pl)].some((pl) => fx.tryGroupText(pl, k)));
+  const foreign = [...f.chans.values()].filter((c) => c.n > 0 && !isOwn(c));
+  const found = new Map(); // Kennung -> Name
+  const tryNames = (names, src) => {
+    const byHash = new Map();
+    for (const n of names) {
+      if (!n || ownNames.has(n)) continue;
+      const h = tagHash(n);
+      byHash.set(h, [...(byHash.get(h) || []), n]);
+    }
+    for (const c of foreign) {
+      if (found.has(c.hash) || !byHash.has(c.hash)) continue;
+      const pk = [...c.samples, ...c.recent.map((r) => r.pl)];
+      const hit = fx.verifyNames(pk, byHash.get(c.hash))[0];
+      if (hit) {
+        const via = guessedNames.get(c.hash) === hit.name && guessedVia.get(c.hash) ? guessedVia.get(c.hash) : src(hit.name);
+        found.set(c.hash, { name: hit.name, src: via }); guessedNames.set(c.hash, hit.name); guessedVia.set(c.hash, via);
+      }
+    }
+  };
+  tryNames(cands, (n) => (mentioned.has(n) ? 'mention' : 'list'));
+  // Hashtags aus den Nachrichten der eben gefundenen Kanäle (ein zweiter Durchgang reicht)
+  const more = new Set();
+  for (const c of foreign) {
+    const nm = found.get(c.hash)?.name;
+    if (!nm) continue;
+    const key = fx.hashtagSecret(nm);
+    for (const r of c.recent) { const t = fx.tryGroupText(r.pl, key); if (t) for (const n of fx.hashtagsIn(t.text)) if (!cands.has(n)) more.add(n); }
+  }
+  if (more.size) tryNames([...more].slice(0, 200), () => 'mention');
+  if (guessedNames.size > 300) for (const k of [...guessedNames.keys()].slice(0, guessedNames.size - 300)) { guessedNames.delete(k); guessedVia.delete(k); }
+  const row = (c) => {
+    const r = fx.rhythm(c.times);
+    const hit = found.get(c.hash);
+    const out = { hash: c.hash, n: c.n, last: c.lastTs, every: r.every, regular: r.regular, scopes: scopeRows(c.scopes).slice(0, 3), twins: (known.get(c.hash) || []).map((t) => t.name), canGuess: c.samples.length > 0 };
+    if (!hit) return out;
+    const key = fx.hashtagSecret(hit.name);
+    const preview = c.recent.map((x) => fx.tryGroupText(x.pl, key)).filter(Boolean).map((t) => ({ ts: t.ts, ...splitSender(t.text.slice(0, 200)) }));
+    return { ...out, name: `#${hit.name}`, via: hit.src, preview };
+  };
+  const rows = foreign.map(row);
+  const named = rows.filter((r) => r.name).sort((a, b) => b.n - a.n);
+  const unknown = rows.filter((r) => !r.name).sort((a, b) => b.n - a.n).slice(0, 30);
+  const used = new Set(state.channels.map((c) => c.index));
+  let free = 0;
+  for (let i = 1; i < 40; i++) if (!used.has(i)) free++;
+  return { from, named, unknown, checked: cands.size + more.size, mentioned: mentioned.size + more.size, free, truncated: e.truncated, coverageFrom: await packetLogStart().catch(() => null) };
+}
+
 function channelSamples(hash) {
   const out = [];
   for (const e of packetAccs.values()) { const c = e.acc.fx?.chans.get(hash); if (c) out.push(...c.samples); }
@@ -3159,6 +3244,13 @@ async function handleApi(req, res, url) {
     try { return send(res, 200, await rangeStats(url.searchParams)); } catch (e) { return mmError(res, e, T); }
   }
 
+  if (p === '/api/netchannels' && req.method === 'GET') {
+    if (!state.source) await tick();
+    if (!state.source) return send(res, 503, { error: state.error || T('status.mmDown') });
+    if (state.source.protocol !== 'meshcore') return send(res, 400, { error: T('srv.mcOnly') });
+    try { return send(res, 200, await netChannels(tzOf(url.searchParams))); } catch (e) { return mmError(res, e, T); }
+  }
+
   // Namen eines fremden Hashtag-Kanals prüfen (Statistik → Kanal → Namen testen): nur gegen echte Pakete, nichts gespeichert
   if (p === '/api/stats/channel-guess' && req.method === 'POST') {
     const b = await readBody(req);
@@ -3168,7 +3260,7 @@ async function handleApi(req, res, url) {
     const samples = channelSamples(hash);
     if (!samples.length) return send(res, 200, { checked: 0, hits: [] });
     const hits = fx.verifyNames(samples, names);
-    if (hits[0]) guessedNames.set(hash, hits[0].name);
+    if (hits[0]) { guessedNames.set(hash, hits[0].name); guessedVia.set(hash, 'test'); }
     return send(res, 200, { checked: names.length, hits: hits.map((h) => ({ name: h.name, preview: h.sample.text.slice(0, 160), ts: h.sample.ts })) });
   }
 

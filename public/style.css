@@ -996,3 +996,18 @@ span.ico > svg { width: 100%; height: 100%; stroke-width: 2.1; }
   .row > :not(.swipe-ic), .swipe-ic { transition: none; }
   .pill:active, .seg:active, .sheet-btn:active, .bar-pill:active, .icon-btn:active, .send:active, .chip:active, .drawer-item:active, .hero-act:active i { transform: none; }
 }
+
+/* Kanäle im Netz */
+.net-ch { padding: 10px 2px; border-top: 1px solid var(--line); }
+.card-head + .net-ch { border-top: 0; padding-top: 2px; }
+.net-top { display: flex; align-items: center; gap: 10px; }
+.net-top > .ico { color: var(--accent); width: 20px; height: 20px; flex: none; }
+.net-top > .ico svg { width: 20px; height: 20px; }
+.net-top .pill { flex: none; padding: 6px 11px; font-size: 13.5px; }
+.net-badge { display: inline-block; margin-left: 4px; padding: 1px 7px; border-radius: 9px; background: var(--quote); color: var(--accent); font-size: 11px; font-weight: 650; vertical-align: 1px; }
+.net-prev { margin: 8px 0 0 30px; padding: 6px 10px; border-left: 3px solid var(--ring); background: var(--quote); border-radius: 0 10px 10px 0; display: grid; gap: 4px; }
+.net-msg { font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.net-msg b { font-weight: 650; }
+.net-time { color: var(--muted); font-size: 11.5px; margin-right: 6px; font-variant-numeric: tabular-nums; }
+.net-via { margin: 4px 0 0 30px; color: var(--muted); font-size: 12px; }
+.mgr-row:disabled { opacity: 1; }

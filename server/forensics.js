@@ -112,7 +112,7 @@ function rhythm(times) {
 
 // ---------------------------------------------------------------- Zählung (eine je Statistik-Zeitraum, nur im Speicher)
 // Ergänzt die Paket-Zählung des Servers: jede Aufnahme (auch Kopien) und jedes Paket nur einmal.
-const CAP = { digests: 100000, keys: 2000, times: 4000, samples: 6 };
+const CAP = { digests: 100000, keys: 2000, times: 4000, samples: 6, recent: 3 };
 const inc = (m, k, n = 1) => { if (m.has(k) || m.size < CAP.keys) m.set(k, (m.get(k) || 0) + n); };
 
 function newForensics(n, tzMin = 0) {
@@ -170,7 +170,7 @@ function addChannel(f, d, p, t, b, first, scope) {
   const h = pl.subarray(0, 1).toString('hex');
   let c = f.chans.get(h);
   if (!c && f.chans.size < 256) {
-    c = { hash: h, n: 0, rx: 0, bucket: Array(f.n).fill(0), hours: Array(24).fill(0), scopes: new Map(), firstHop: new Map(), lastHop: new Map(), direct: 0, hopSum: 0, sizes: new Map(), data: 0, decrypted: 0, firstTs: t, lastTs: t, times: [], samples: [] };
+    c = { hash: h, n: 0, rx: 0, bucket: Array(f.n).fill(0), hours: Array(24).fill(0), scopes: new Map(), firstHop: new Map(), lastHop: new Map(), direct: 0, hopSum: 0, sizes: new Map(), data: 0, decrypted: 0, firstTs: t, lastTs: t, times: [], samples: [], recent: [] };
     f.chans.set(h, c);
   }
   if (!c) return;
@@ -187,6 +187,12 @@ function addChannel(f, d, p, t, b, first, scope) {
   if (t > c.lastTs) c.lastTs = t;
   if (c.times.length < CAP.times) c.times.push(t);
   if (d.type === 5 && c.samples.length < CAP.samples) c.samples.push(Buffer.from(pl));
+  // Die neuesten Kanal-Pakete (für die Vorschau in „Kanäle im Netz“): Pakete kommen nicht nach Zeit sortiert an
+  if (d.type === 5 && (c.recent.length < CAP.recent || t > c.recent[c.recent.length - 1].t)) {
+    c.recent.push({ t, pl: Buffer.from(pl) });
+    c.recent.sort((x, y) => y.t - x.t);
+    if (c.recent.length > CAP.recent) c.recent.pop();
+  }
 }
 // Kopien zählen erst am Ende: wie oft kam jedes Paket an?
 function finishCopies(f) {
@@ -210,4 +216,14 @@ function verifyNames(samples, names) {
   return hits;
 }
 
-module.exports = { newForensics, addForensics, finishCopies, verifyNames, decodeRaw, digestOf, scopeMatcher, channelHashOf, hashtagSecret, tryGroupText, rhythm, COMMON_TAGS, TYPE_NAMES, ROUTE_NAMES };
+// Hashtags in einem Text („kommt mal in #ruhrpott“) -> Namen ohne # (klein), höchstens 31 Byte wie ein Kanalname
+function hashtagsIn(text) {
+  const out = new Set();
+  for (const m of String(text || '').matchAll(/(?:^|[^\p{L}\p{N}_&/#@[])#([\p{L}\p{N}][\p{L}\p{N}_-]{0,29})(?![\p{L}\p{N}_-])/gu)) {
+    const n = m[1].toLowerCase();
+    if (!/^\d+$/.test(n) && Buffer.byteLength(`#${n}`) <= 31) out.add(n);
+  }
+  return [...out];
+}
+
+module.exports = { hashtagsIn, newForensics, addForensics, finishCopies, verifyNames, decodeRaw, digestOf, scopeMatcher, channelHashOf, hashtagSecret, tryGroupText, rhythm, COMMON_TAGS, TYPE_NAMES, ROUTE_NAMES };

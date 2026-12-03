@@ -11,6 +11,7 @@ What changed from version to version, in plain words. The newest version is at t
 
 | Version | Date | Highlights |
 |---|---|---|
+| [1.12](#1120--2026-12-03) | Dec 2026 | Channels on the mesh: find and add public hashtag channels |
 | [1.11](#1112--2026-12-03) | Dec 2026 | Statistics with packet forensics, foreign channels and automations |
 | [1.10](#1107--2026-12-01) | Nov 2026 | Server settings in the app, channels & scopes, DM diagnosis, splitting long messages |
 | [1.9](#190--2026-11-27) | Nov 2026 | Statistics for everyone, airtime, Ask the app |
@@ -20,6 +21,16 @@ What changed from version to version, in plain words. The newest version is at t
 | [1.0–1.3](#130--2026-11-15) | Nov 2026 | First version, two languages, repeater packet traffic |
 
 ---
+
+## 1.12.0 – 2026-12-03
+
+**New: Channels on the mesh** (☰ → Network, MeshCore)
+
+- Shows public hashtag channels you haven't subscribed to yet, from the packet log of the last 24 h: messages, last activity, beat, scope and the last 3 messages as a preview.
+- **Add** puts a channel on your companion with one tap (after a short confirmation that shows the free slots).
+- A channel's name is never transmitted, so the app checks names against real packets: common names, your scopes and **hashtags mentioned in messages** (“come over to #city”). A match is certain because check code and decryption both have to fit.
+- Channels without a known name are listed below; tap one to test names. Real private channels stay unreadable.
+- Computed fresh and kept in memory only. Needs the `packetmonitor:read` permission, and write permission on channels to add one.
 
 ## 1.11.2 – 2026-12-03
 

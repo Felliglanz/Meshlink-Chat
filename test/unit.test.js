@@ -98,3 +98,10 @@ test('Paket-Forensik: Rohpaket zerlegen, Kopien, Scope, Kanal-Name prüfen, Takt
   assert.ok(reg.regular && Math.abs(reg.every - 600000) < 20000, JSON.stringify(reg));
   assert.ok(!fx.rhythm([0, 60000, 900000, 1000000, 4000000, 4100000, 9000000, 9500000]).regular);
 });
+
+test('Kanäle im Netz: Hashtags in Nachrichten erkennen', () => {
+  const fx = require('../server/forensics');
+  assert.deepEqual(fx.hashtagsIn('kommt mal in #Ruhrpott, oder #köln! nicht #12, a#b, @[#x], https://x.de/#anker'), ['ruhrpott', 'köln']);
+  assert.deepEqual(fx.hashtagsIn('#a #a #b-c_d'), ['a', 'b-c_d']);
+  assert.deepEqual(fx.hashtagsIn(`#${'x'.repeat(40)}`), []);
+});

@@ -11,7 +11,7 @@ MeshLink Chat setzt sich auf deinen [MeshMonitor](https://github.com/Yeraze/mesh
 Chat-App mit Karte, Live-Paketen, Paket-Analyzer und Push-Benachrichtigungen.
 Gebaut für **MeshCore**. Meshtastic-Quellen bekommen den Grundumfang (Chat, Kontakte, Karte).
 
-`v1.11.2` · Deutsch & English · keine npm-Abhängigkeiten · kein Build-Schritt · MIT-Lizenz · [Änderungen](CHANGELOG.de.md)
+`v1.12.0` · Deutsch & English · keine npm-Abhängigkeiten · kein Build-Schritt · MIT-Lizenz · [Änderungen](CHANGELOG.de.md)
 
 </div>
 
@@ -363,6 +363,11 @@ Vor jeder Übertragung prüft das Skript die Syntax aller Dateien. Dabei geht ni
     Takt. **Namen testen** prüft Hashtag-Namen am Prüfcode echter Pakete – ein Treffer ist sicher, private Kanäle mit
     Zufalls-Schlüssel bleiben unlesbar. Alles nur im Speicher, nichts wird gespeichert.
 - **Erwähnungen:** alle `@`-Erwähnungen der letzten 7 Tage über alle Kanäle.
+- **Kanäle im Netz** (Menü, MeshCore): öffentliche Hashtag-Kanäle, die du nicht abonniert hast, aus dem Paket-Log der
+  letzten 24 Std. – mit Aktivität, Takt und den letzten 3 Nachrichten, dazu **Hinzufügen** direkt auf den Companion.
+  Namen kommen aus einer Liste häufiger Namen, deinen Scopes und Hashtags, die in Nachrichten erwähnt werden, und werden
+  an echten Paketen bestätigt. Kanäle ohne bekannten Namen lassen sich per Namen testen. Braucht `packetmonitor:read`.
+  Alles nur im Speicher, nichts wird gespeichert.
 - **Kanäle & Scopes** (Menü, MeshCore): Hashtag- und private Kanäle anlegen, umbenennen, mit eigenem Scope versehen
   und löschen. Das schreibt MeshMonitor direkt auf den Companion; der API-Token braucht dafür Schreibrechte auf den Kanal
   (`channel_<Platz>:write`). Bei neuen privaten Kanälen ist ein zufälliger Schlüssel schon eingetragen und wird danach

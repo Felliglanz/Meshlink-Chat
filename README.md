@@ -11,7 +11,7 @@ MeshLink Chat sits on top of your [MeshMonitor](https://github.com/Yeraze/meshmo
 chat app with a map, live packets, a packet analyzer and push notifications.
 Built for **MeshCore**. Meshtastic sources get the basics (chat, contacts, map).
 
-`v1.11.2` · English & Deutsch · no npm dependencies · no build step · MIT license · [Changelog](CHANGELOG.md)
+`v1.12.0` · English & Deutsch · no npm dependencies · no build step · MIT license · [Changelog](CHANGELOG.md)
 
 </div>
 
@@ -364,6 +364,10 @@ if something is broken.
     ID, beat. **Test names** checks hashtag names against the check code of real packets – a match is certain; private
     channels with a random key stay unreadable. Memory only, nothing is stored.
 - **Mentions:** all `@` mentions of the last 7 days across all channels.
+- **Channels on the mesh** (menu, MeshCore): public hashtag channels you haven't subscribed to, from the packet log of
+  the last 24 h – with activity, beat and the last 3 messages, plus **Add** to put one on your companion. Names are found
+  from a list of common names, your scopes and hashtags mentioned in messages, and confirmed against real packets.
+  Channels without a known name can be tested by name. Needs `packetmonitor:read`. Memory only, nothing is stored.
 - **Channels & scopes** (menu, MeshCore): create, rename, scope and delete hashtag and private channels. MeshMonitor
   writes this straight to the companion; the API token needs write permission for the channel (`channel_<slot>:write`).
   New private channels come with a random key filled in, shown afterwards for sharing. Deleting needs the name typed

@@ -163,6 +163,10 @@ if (process.env.MOCK_PROTO === 'meshcore') {
     // 3) Öffentlicher Hashtag-Kanal #bonn (wird automatisch erkannt) und #lichtung (nur über "Namen testen")
     for (let i = 0; i < 8; i++) { const t = mid.getTime() + (i + 1) * 5400000; if (t < fxTo) fxPkt(t, 5, ['2a', 'b4'], grpEnc(tagSecret('#bonn'), t, `Bonner: Treffen um ${i + 10} Uhr?`), null, 0); }
     for (let i = 0; i < 5; i++) { const t = mid.getTime() + (i + 1) * 7200000 + 1234000; if (t < fxTo) fxPkt(t, 5, ['91'], grpEnc(tagSecret('#lichtung'), t, `Fuchs: Lagerfeuer heute ${i}`), null, 3); }
+    // 3b) Kanäle im Netz: #kaffeeklatsch wird in Public erwähnt, #rheinaue nur in einer Nachricht von #bonn
+    for (let i = 0; i < 4; i++) { const t = mid.getTime() + (i + 1) * 3000000 + 777000; if (t < fxTo) fxPkt(t, 5, ['2a'], grpEnc(tagSecret('#kaffeeklatsch'), t, `Oma Erna: Kuchen ist fertig ${'🍰'.repeat(i + 1)}`), 'de-nord', 2); }
+    { const t = fxTo - 1800000; fxPkt(t, 5, ['2a', 'b4'], grpEnc(tagSecret('#bonn'), t, 'Bonner: Fotos vom Ufer gibt es in #rheinaue'), null, 0); }
+    for (let i = 0; i < 3; i++) { const t = fxTo - (i + 1) * 2400000; fxPkt(t, 5, ['91', 'b3'], grpEnc(tagSecret('#rheinaue'), t, `Kai: Sonnenuntergang Nr. ${i + 1}`), null, 1); }
     // 4) Regelmäßige Abfrage: Kennung e1 fragt alle 15 Min. RPT Nordhang (b4) ab
     for (let t = mid.getTime() + 60000, i = 0; t < fxTo; t += 900000, i++) fxPkt(t, 0, ['b3'], Buffer.concat([Buffer.from([0xb4, 0xe1]), crypto.createHash('md5').update(String(t)).digest()]), null, 4);
     // … und im selben Takt auch RPT Hafen (b3) – eine Automatik, die zwei Repeater überwacht
@@ -235,6 +239,7 @@ if (process.env.MOCK_PROTO === 'meshcore') {
   mk({ fromName: 'Chris Mobil', text: '@[Mesh@Home🤖] hörst du mich?', channel: 0 });
   mk({ fromName: 'Alex', text: 'Treffpunkt 📍 51.22012, 9.99310 – Plan unter https://example.org/plan.', channel: 0 });
   mk({ fromName: 'Mesh-Mobil🤖', text: 'Test vom zweiten Node', channel: 0 });
+  mk({ fromName: 'Chris Mobil', text: 'Wer Lust hat: heute Abend in #kaffeeklatsch', channel: 0 }); // erwähnter Kanal (Kanäle im Netz)
   mk({ id: `sent-${Date.now() - 100000}-a`, fromNodeId: `mc:${MEPK}`, fromPublicKey: MEPK, fromName: 'Mesh@Home🤖', text: '@[Chris Mobil] ja, laut und klar', channel: 0, hopCount: null });
   mk({ fromNodeId: `mc:${pk('b').slice(0, 12)}`, fromName: 'R2-D2', toNodeId: `mc:${MEPK}`, toPublicKey: MEPK, text: 'BrrrrPeep - Hello Master Max 👋', channel: -1 });
   mk({ id: `sent-${Date.now() - 50000}-b`, fromNodeId: `mc:${MEPK}`, fromPublicKey: MEPK, fromName: 'Mesh@Home🤖', toNodeId: `mc:${pk('b')}`, toPublicKey: pk('b'), text: 'Ping', channel: -1, hopCount: null });

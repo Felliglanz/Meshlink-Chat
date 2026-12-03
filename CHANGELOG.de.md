@@ -11,6 +11,7 @@ Was sich von Version zu Version geändert hat, in Alltagssprache. Die neueste Ve
 
 | Version | Datum | Das Wichtigste |
 |---|---|---|
+| [1.12](#1120--2026-12-03) | Dez. 2026 | Kanäle im Netz: öffentliche Hashtag-Kanäle finden und hinzufügen |
 | [1.11](#1112--2026-12-03) | Dez. 2026 | Statistik mit Paket-Forensik, fremden Kanälen und Automatiken |
 | [1.10](#1107--2026-12-01) | Nov. 2026 | Server-Einstellungen in der App, Kanäle & Scopes, DM-Diagnose, lange Nachrichten teilen |
 | [1.9](#190--2026-11-27) | Nov. 2026 | Statistik für alle, Funk-Auslastung, Frag die App |
@@ -20,6 +21,16 @@ Was sich von Version zu Version geändert hat, in Alltagssprache. Die neueste Ve
 | [1.0–1.3](#130--2026-11-15) | Nov. 2026 | Erste Version, zwei Sprachen, Paketverkehr der Repeater |
 
 ---
+
+## 1.12.0 – 2026-12-03
+
+**Neu: Kanäle im Netz** (☰ → Netz, MeshCore)
+
+- Zeigt öffentliche Hashtag-Kanäle, die du noch nicht abonniert hast, aus dem Paket-Log der letzten 24 Std.: Nachrichten, letzte Aktivität, Takt, Scope und die letzten 3 Nachrichten als Vorschau.
+- **Hinzufügen** legt einen Kanal mit einem Tipp auf deinem Companion an (nach kurzer Rückfrage, mit Anzeige der freien Plätze).
+- Der Name eines Kanals wird nie gefunkt. Die App prüft deshalb Namen gegen echte Pakete: häufige Namen, deine Scopes und **Hashtags, die in Nachrichten erwähnt werden** („kommt mal in #ruhrpott“). Ein Treffer ist sicher, weil Prüfcode und Entschlüsselung passen müssen.
+- Kanäle ohne bekannten Namen stehen darunter und lassen sich antippen, um Namen zu testen. Echte private Kanäle bleiben unlesbar.
+- Alles frisch berechnet und nur im Speicher. Braucht das Recht `packetmonitor:read`, zum Hinzufügen Schreibrecht auf Kanäle.
 
 ## 1.11.2 – 2026-12-03
 
