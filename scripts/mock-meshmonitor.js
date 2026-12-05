@@ -62,7 +62,7 @@ if (process.env.MOCK_PROTO === 'meshcore') {
   var packets = []; let pkid = 1;
   // Gruppen-Paket zu einer Nachricht: Bytes hängen nur an Nachricht + Zeitstempel (wie verschlüsselt), nicht am Weg
   var grpPacket = (m, dt, path, snr) => setTimeout(() => packets.unshift({ protocol: 'meshcore', id: pkid++, timestamp: Date.now(), payload_type: 5, payload_type_name: 'GRP_TXT', route_type_name: 'FLOOD',
-    path_hops: path, snr, plaintext: `${m.fromName}: ${m.text}`, _pl: '11' + crypto.createHash('sha256').update(`${m.id}|${m.timestamp}`).digest('hex').slice(0, 56) }), dt);
+    path_hops: path, snr, plaintext: m.text, _sender: m.fromName, _pl: '11' + crypto.createHash('sha256').update(`${m.id}|${m.timestamp}`).digest('hex').slice(0, 56) }), dt);
   // Rohdaten (raw_hex) wie im MeshCore-Funkformat erzeugen, damit der Paket-Analyzer etwas zu zerlegen hat
   var mockRaw = (p) => {
     if (p.raw_hex !== undefined) return p;
@@ -189,7 +189,8 @@ if (process.env.MOCK_PROTO === 'meshcore') {
         const own = Math.random() < 0.6;
         const ch = own ? crypto.createHash('sha256').update(Buffer.from('8b3387e9c5cdea6ac9e5edbaa115cd72', 'hex')).digest()[0] : 0x3c;
         Object.assign(packets[0], { raw_hex: Buffer.concat([Buffer.from([(5 << 2) | (path.length ? 1 : 2), path.length, ...path.map((h) => parseInt(h, 16))]), Buffer.from([ch]), crypto.randomBytes(34)]).toString('hex'),
-          plaintext: own ? ['Alex: Moin in die Runde, hört mich jemand über den Nordhang-Repeater? Bin gerade unterwegs und teste die Reichweite vom Auto aus.', 'Chris Mobil: Ja, laut und klar!', 'Joe: Test 3'][Math.floor(Math.random() * 3)] : null });
+          ...(own ? [['Alex', 'Moin in die Runde, hört mich jemand über den Nordhang-Repeater? Bin gerade unterwegs und teste die Reichweite vom Auto aus.'], ['Chris Mobil', 'Ja, laut und klar!'], ['Joe', 'Test 3']]
+            .map(([s, x]) => ({ plaintext: x, _sender: s }))[Math.floor(Math.random() * 3)] : { plaintext: null }) });
       }
       if (packets.length > 3000) packets.length = 3000;
       setTimeout(liveTick, 700 + Math.random() * 1300);
@@ -309,7 +310,7 @@ if (process.env.MOCK_PROTO === 'meshcore') {
       const m0 = messages[0];
       const pkt = (dt, path) => packets.unshift({ protocol: 'meshcore', id: pkid++, timestamp: t + dt, snr: 7.5,
         ...(m0.channel === -1 ? { payload_type: 2, payload_type_name: 'TXT_MSG', src_hash: 'bb', route_type_name: 'FLOOD' }
-          : { payload_type: 5, payload_type_name: 'GRP_TXT', plaintext: `${m0.fromName}: ${m0.text}`, route_type_name: 'FLOOD' }), path_hops: path });
+          : { payload_type: 5, payload_type_name: 'GRP_TXT', plaintext: m0.text, _sender: m0.fromName, route_type_name: 'FLOOD' }), path_hops: path });
       pkt(-300, ['b4', 'b3']); pkt(900, ['b4', 'b3', '7a']);
       return J(200, { ok: true });
     }
@@ -342,7 +343,7 @@ if (process.env.MOCK_PROTO === 'meshcore') {
       const f = packets.map(mockRaw).filter((x) => x.timestamp > since && (pt == null || x.payload_type === Number(pt)) && (rt == null || x.route_type === Number(rt))
         && (!ph || (x.path_hops || []).includes(ph)) && (!sh || x.src_hash === sh) && (!snd || (x.sender_public_key || '').startsWith(snd))
         && (!sq || `${x.advert_name || ''} ${x.plaintext || ''} ${x.payload_type_name}`.toLowerCase().includes(sq)));
-      return J(200, { success: true, total: f.length, offset: off, limit: lim, data: f.slice(off, off + lim).map(({ _pl, ...x }) => x) });
+      return J(200, { success: true, total: f.length, offset: off, limit: lim, data: f.slice(off, off + lim).map(({ _pl, _sender, ...x }) => x) });
     }
     if (url.pathname === `${b}/messages` && req.method === 'POST') {
       let body = ''; for await (const c of req) body += c; const q = JSON.parse(body);
@@ -510,6 +511,14 @@ if (process.env.MOCK_PROTO === 'meshcore') {
     const rd = new RegExp(`^${mc}/saved-regions/(\\d+)$`).exec(url.pathname);
     if (rd && req.method === 'DELETE') { sc.regions = sc.regions.filter((r) => r.id !== Number(rd[1])); return J(200, { success: true }); }
     if (url.pathname === `${mc}/saved-regions`) return J(200, { success: true, regions: sc.regions });
+    // Kanal-Paket entschlüsseln wie MeshMonitor (POST …/meshcore/packets/decode): Absender getrennt vom Text
+    if (url.pathname === `${mc}/packets/decode` && req.method === 'POST') {
+      const raw = String((await body()).rawHex || '').toLowerCase();
+      const hit = packets.find((x) => x.raw_hex === raw);
+      if (!hit || hit.payload_type !== 5) return J(400, { success: false, error: 'Not a GRP_TXT or GRP_DATA packet', code: 'NOT_GROUP_PACKET' });
+      return J(200, { success: true, data: hit.plaintext ? { decrypted: true, payloadType: 5, channelHash: '11', channelName: 'Public', text: { sender: hit._sender || null, timestampSec: Math.floor(hit.timestamp / 1000), text: hit.plaintext } }
+        : { decrypted: false, payloadType: 5, channelHash: '3c' } });
+    }
     if (url.pathname === `${mc}/advert` && req.method === 'POST') {
       let body = ''; for await (const c of req) body += c; console.log('[mock-mc] advert', body);
       return J(200, { success: true, data: { mode: JSON.parse(body || '{}').mode } });

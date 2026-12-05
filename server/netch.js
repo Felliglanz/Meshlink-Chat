@@ -2,7 +2,7 @@
 // Forensik-Ausgabe und „Kanäle im Netz“ (fremde Hashtag-Kanäle).
 const fx = require('./forensics');
 const { state } = require('./state');
-const { str } = require('./upstream');
+const { mm, str } = require('./upstream');
 const { nameForHash, nodeById, nodeForHash, top } = require('./nodes');
 const { packetAccs, packetLogStart, packetStats, scopeCandidates } = require('./stats');
 
@@ -31,7 +31,9 @@ function knownChannelHashes() {
 }
 // Kanal, Absender und Text eines Pakets für Live-Karte und Paket-Fenster (eine Stelle für beide).
 // Kanal: aus der Kennung im Rohpaket – eigener Kanal (Schlüssel des Companions) oder gefundener Hashtag-Name, sonst
-// nur die Kennung. Absender und Text nur, wenn MeshMonitor das Paket entschlüsseln konnte (eigene Kanäle, eigene DMs).
+// nur die Kennung. Text nur, wenn MeshMonitor das Paket entschlüsseln konnte (eigene Kanäle, eigene DMs).
+// Absender: MeshMonitor gibt im Paket-Log nur den Text heraus; den Absender liefert seine Entschlüsseln-Funktion
+// (fillSenders, vorher aufrufen). Ohne Treffer bleibt er leer.
 // known = knownChannelHashes(), damit eine ganze Seite Pakete den Schlüssel-Hash nur einmal rechnet.
 function packetText(pk, known = knownChannelHashes()) {
   const out = { chan: null, sender: null, text: null };
@@ -45,11 +47,36 @@ function packetText(pk, known = knownChannelHashes()) {
     }
   }
   if (typeof pk.plaintext === 'string' && pk.plaintext) {
-    const s = out.chan ? splitSender(pk.plaintext) : { from: null, text: pk.plaintext };
-    out.sender = s.from ? s.from.slice(0, 40) : null;
-    out.text = s.text.slice(0, 400);
+    out.sender = pk.id != null ? senders.get(String(pk.id)) || null : null;
+    out.text = pk.plaintext.slice(0, 400);
   }
   return out;
+}
+// Absender eigener Kanal-Nachrichten über MeshMonitors „Paket entschlüsseln“ (POST …/meshcore/packets/decode; sendet
+// nichts ins Mesh, Schlüssel bleiben in MeshMonitor). Nur Pakete, die MeshMonitor ohnehin lesen kann (plaintext da),
+// jedes nur einmal, höchstens 20 je Aufruf. Nur im Speicher: Paket-ID -> Name, höchstens 500.
+// Kennt MeshMonitor die Funktion nicht (404/405), wird sie bis zum Neustart nicht mehr gefragt; andere Fehler: 60 s Pause.
+const senders = new Map();
+const decodeState = { off: false, pauseUntil: 0 };
+const isGroupText = (pk) => str(pk.payload_type_name) === 'GRP_TXT' || Number(pk.payload_type) === 5;
+async function fillSenders(pks) {
+  if (decodeState.off || Date.now() < decodeState.pauseUntil || !state.source?.id) return;
+  const todo = pks.filter((pk) => pk.id != null && isGroupText(pk) && typeof pk.plaintext === 'string' && pk.plaintext
+    && /^[0-9a-f]{2,1024}$/i.test(str(pk.raw_hex)) && !senders.has(String(pk.id))).slice(0, 20);
+  for (const pk of todo) {
+    try {
+      const j = await mm(`/api/sources/${encodeURIComponent(state.source.id)}/meshcore/packets/decode`,
+        { raw: true, method: 'POST', body: { rawHex: str(pk.raw_hex) }, timeout: 5000 });
+      const d = j?.data ?? j;
+      senders.set(String(pk.id), d?.decrypted && d.text?.sender ? str(d.text.sender).slice(0, 40) : null);
+      while (senders.size > 500) senders.delete(senders.keys().next().value);
+    } catch (e) {
+      if (e.status === 404 || e.status === 405) { decodeState.off = true; console.log('[decode] MeshMonitor kennt packets/decode nicht – Absender bleiben leer'); }
+      else if (e.status === 400) { senders.set(String(pk.id), null); continue; }
+      else decodeState.pauseUntil = Date.now() + 60000;
+      return;
+    }
+  }
 }
 // Gefundene Namen fremder Hashtag-Kanäle (nur im Speicher; Hash -> Name), damit die App sie nicht neu prüfen muss
 const guessedNames = new Map();
@@ -194,4 +221,4 @@ function channelSamples(hash) {
 
 // Weg einer empfangenen Nachricht mit Repeater-Namen
 
-module.exports = { packetText, knownChannelHashes, tzOf, guessedNames, guessedVia, forensicsOut, netChannels, channelSamples };
+module.exports = { packetText, fillSenders, knownChannelHashes, tzOf, guessedNames, guessedVia, forensicsOut, netChannels, channelSamples };

@@ -11,7 +11,7 @@ Was sich von Version zu Version geändert hat, in Alltagssprache. Die neueste Ve
 
 | Version | Datum | Das Wichtigste |
 |---|---|---|
-| [1.13](#1132--2026-12-05) | Dez. 2026 | Karte und Nodes im Detail: Live-Popup mit Text, Paket öffnen, Node-Steckbrief, @-Auswahl |
+| [1.13](#1133--2026-12-05) | Dez. 2026 | Karte und Nodes im Detail: Live-Popup mit Text, Paket öffnen, Node-Steckbrief, @-Auswahl |
 | [1.12](#1120--2026-12-03) | Dez. 2026 | Kanäle im Netz: öffentliche Hashtag-Kanäle finden und hinzufügen |
 | [1.11](#1112--2026-12-03) | Dez. 2026 | Statistik mit Paket-Forensik, fremden Kanälen und Automatiken |
 | [1.10](#1107--2026-12-01) | Nov. 2026 | Server-Einstellungen in der App, Kanäle & Scopes, DM-Diagnose, lange Nachrichten teilen |
@@ -22,6 +22,11 @@ Was sich von Version zu Version geändert hat, in Alltagssprache. Die neueste Ve
 | [1.0–1.3](#130--2026-11-15) | Nov. 2026 | Erste Version, zwei Sprachen, Paketverkehr der Repeater |
 
 ---
+
+## 1.13.3 – 2026-12-05
+
+- Live-Karte, Paket-Fenster und Paketliste zeigen jetzt den Absender von Kanal-Nachrichten (eigene Kanäle). Im Paket-Log von MeshMonitor steht nur der Text; der Absender kommt jetzt über MeshMonitors eigene Funktion „Paket entschlüsseln“. Dabei wird nichts ins Mesh gesendet, die Schlüssel bleiben in MeshMonitor, die Ergebnisse liegen nur im Speicher (höchstens 500).
+- Der Weg-Typ „TRANSPORT_FLOOD“ wurde auf der Live-Karte zu „TRANSPORT_FL“ abgeschnitten; jetzt steht dort „Flood mit Scope“.
 
 ## 1.13.2 – 2026-12-05
 

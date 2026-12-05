@@ -375,7 +375,7 @@ export function openPacket(id) {
       <div class="lp-head"><i style="background:${color}"></i><b>${esc(pkTypeLabel(p))}</b><small>${esc(pkKind(p))}</small><span>${esc(new Date(p.t).toLocaleString(LOC))}</span></div>
       ${row(T('pk.rFrom'), esc(from || T('common.unknown')))}
       ${p.chan ? row(T('pk.rChannel'), esc(pkChannel(p.chan))) : ''}
-      ${p.text ? row(T('pk.rText'), esc(p.sender && p.text.startsWith(`${p.sender}: `) ? p.text.slice(p.sender.length + 2) : p.text)) : ''}
+      ${p.text ? row(T('pk.rText'), esc(p.text)) : ''}
       ${way ? row(T('pk.rPath'), way.map(esc).join(' › ')) : ''}
       ${row('Hops', `${nf(hops)}${hops === 0 ? ` (${T('pk.heardDirect')})` : ''} · ${esc(PK_ROUTE_LABEL[p.route] || p.routeName || '?')}`)}
       ${row(T('pk.rAtYou'), [p.snr != null ? `SNR ${nf(p.snr, 2)} dB` : '', p.rssi != null ? `RSSI ${p.rssi} dBm` : ''].filter(Boolean).join(' · '))}

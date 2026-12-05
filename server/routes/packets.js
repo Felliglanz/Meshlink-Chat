@@ -6,7 +6,7 @@ const { bump, nodeById, pkOf } = require('../nodes');
 const { mmError, send } = require('../http');
 const { live, liveWanted } = require('../live');
 const { tick } = require('../poll');
-const { knownChannelHashes, packetText } = require('../netch');
+const { fillSenders, knownChannelHashes, packetText } = require('../netch');
 const { NEXT } = require('./next');
 
 // Ein Paket für Paket-Analyzer und Paket-Fenster (auch aus der Live-Karte): verschlankt, Kanal/Absender/Text über packetText
@@ -53,6 +53,7 @@ module.exports = async function packetsRoutes(req, res, url, p, T) {
       const j = await mm(`${sp()}/packets?since=${at - 1}&limit=100`);
       const pk = asArray(j, 'packets').find((x) => String(x.id) === id);
       if (!pk) return send(res, 404, { error: T('pk.gone') });
+      await fillSenders([pk]);
       return send(res, 200, { packet: packetOut(pk) });
     } catch (e) {
       if (e.status === 403) return send(res, 403, { error: `${T('live.noPerm')} (packetmonitor:read)`, code: 'FORBIDDEN' });
@@ -80,7 +81,9 @@ module.exports = async function packetsRoutes(req, res, url, p, T) {
     try {
       const j = await mm(`${sp()}/packets?${qs}`);
       const known = knownChannelHashes();
-      const packets = asArray(j, 'packets').map((pk) => packetOut(pk, known));
+      const list = asArray(j, 'packets');
+      await fillSenders(list);
+      const packets = list.map((pk) => packetOut(pk, known));
       return send(res, 200, { packets, total: num(j?.total) ?? null, offset, limit });
     } catch (e) {
       if (e.status === 403) return send(res, 403, { error: `${T('live.noPerm')} (packetmonitor:read)`, code: 'FORBIDDEN' });

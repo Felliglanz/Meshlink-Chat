@@ -11,7 +11,7 @@ What changed from version to version, in plain words. The newest version is at t
 
 | Version | Date | Highlights |
 |---|---|---|
-| [1.13](#1132--2026-12-05) | Dec 2026 | Map and nodes in detail: live popup with text, open packet, node profile, @ picker |
+| [1.13](#1133--2026-12-05) | Dec 2026 | Map and nodes in detail: live popup with text, open packet, node profile, @ picker |
 | [1.12](#1120--2026-12-03) | Dec 2026 | Channels on the mesh: find and add public hashtag channels |
 | [1.11](#1112--2026-12-03) | Dec 2026 | Statistics with packet forensics, foreign channels and automations |
 | [1.10](#1107--2026-12-01) | Nov 2026 | Server settings in the app, channels & scopes, DM diagnosis, splitting long messages |
@@ -22,6 +22,11 @@ What changed from version to version, in plain words. The newest version is at t
 | [1.0–1.3](#130--2026-11-15) | Nov 2026 | First version, two languages, repeater packet traffic |
 
 ---
+
+## 1.13.3 – 2026-12-05
+
+- Live map, packet window and packet list now show the sender of channel messages (own channels). MeshMonitor's packet log only contains the text; the sender now comes from MeshMonitor's own "decode packet" function. Nothing is sent to the mesh, keys stay in MeshMonitor, results are kept in memory only (at most 500).
+- Route type "TRANSPORT_FLOOD" was cut off to "TRANSPORT_FL" on the live map; it now reads "Flood with scope".
 
 ## 1.13.2 – 2026-12-05
 
