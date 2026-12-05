@@ -45,6 +45,84 @@ function nodeBrief(n) {
   const deg = far ? (() => { const r = Math.PI / 180; const y = Math.sin((pos[1] - me[1]) * r) * Math.cos(pos[0] * r); const x = Math.cos(me[0] * r) * Math.sin(pos[0] * r) - Math.sin(me[0] * r) * Math.cos(pos[0] * r) * Math.cos((pos[1] - me[1]) * r); return Math.round(((Math.atan2(y, x) / r) + 360) % 360); })() : null;
   return { id: n.id, name: nodeLabel(n), type: n.type, fav: n.fav, firstHeard: n.firstHeard || null, lastHeard: n.lastHeard || null, hops: n.hops, snr: n.snr, pos: Boolean(pos), km: far ? Math.round(distKm(me, pos) * 10) / 10 : null, deg };
 }
+// Verkehr eines Nodes in den letzten 24 h aus dem Paket-Log – nur aus Sicht des eigenen Companions (ein Beobachter):
+// Pakete von ihm (voller Schlüssel im Paket), von ihm weitergeleitet (seine Kennung im Weg), wie du ihn hörst, Nachbarn im
+// Weg, häufigste Wege, letzte Adverts, Uhr-Abweichung. 1-Byte-Kennungen teilen sich oft mehrere Nodes: solche Treffer
+// zählen getrennt als „unsicher“, es wird nie geraten. Höchstens 2000 + 3 × 1000 Pakete je Abruf, nichts gespeichert.
+const DAY_MS = 86400000;
+async function nodeTraffic(n) {
+  const pk = pkOf(n.id);
+  if (!pk) return null;
+  const since = Date.now() - DAY_MS;
+  const [own, ...byWidth] = await Promise.all([
+    packetsOf({ sender: pk }, since, 2),
+    ...[1, 2, 3].map((w) => packetsOf({ path_hash: pk.slice(0, w * 2) }, since, 1)),
+  ]);
+  const total = Number((await mm(`${sp()}/packets?since=${since}&limit=1`))?.total) || null;
+  const route = (p) => Number(p.route_type ?? { TRANSPORT_FLOOD: 0, FLOOD: 1, DIRECT: 2, TRANSPORT_DIRECT: 3 }[p.route_type_name]);
+  const hopsOf = (p) => (Array.isArray(p.path_hops) ? p.path_hops : []).map((h) => str(h).toLowerCase());
+  const snrOf = (p) => (p.snr == null || !Number.isFinite(Number(p.snr)) ? null : Number(p.snr));
+  const label = (h) => ({ hash: h, name: nameForHash(h) || null });
+  // Wie viele Nodes teilen sich seine 1-Byte-Kennung?
+  const share1 = state.nodes.filter((x) => x.id.startsWith('mc:') && x.id.slice(3, 5).toLowerCase() === pk.slice(0, 2)).length;
+  const mine = own.list.filter((p) => str(p.sender_public_key).toLowerCase() === pk);
+  const seen = new Set();
+  const relay = { n: 0, unsure: 0, last: null, w: [0, 0, 0] };
+  const lastHop = { n: 0, snr: [] };
+  const next = new Map(); const prev = new Map(); const ways = new Map();
+  const recent = [];
+  for (const p of mine) { seen.add(p.id); recent.push({ id: p.id ?? null, t: toMs(p.timestamp), kind: str(p.payload_type_name).slice(0, 20), role: 'from' }); }
+  byWidth.forEach(({ list }, i) => {
+    const h = pk.slice(0, (i + 1) * 2);
+    for (const p of list) {
+      const path = hopsOf(p);
+      const at = path.indexOf(h);
+      if (at < 0 || seen.has(p.id) || Number(p.payload_type) === 9) continue; // Trace: im Weg stehen SNR-Werte
+      seen.add(p.id);
+      const t = toMs(p.timestamp);
+      const sure = i > 0 || share1 <= 1;
+      if (!sure) { relay.unsure++; continue; }
+      relay.n++; relay.w[i]++;
+      if (t && (!relay.last || t > relay.last)) relay.last = t;
+      recent.push({ id: p.id ?? null, t, kind: str(p.payload_type_name).slice(0, 20), role: 'via' });
+      if (route(p) === 2 || route(p) === 3) continue; // direkt geroutet: geplanter Weg, nicht wer wen hörte
+      if (at === path.length - 1) { lastHop.n++; const s = snrOf(p); if (s != null) lastHop.snr.push(s); }
+      if (at > 0) bump(prev, path[at - 1]);
+      if (at < path.length - 1) bump(next, path[at + 1]);
+      if (path.length > 1) bump(ways, path.join('>'));
+    }
+  });
+  const adverts = mine.filter((p) => Number(p.payload_type) === 4 || str(p.payload_type_name) === 'ADVERT').sort((a, b) => toMs(b.timestamp) - toMs(a.timestamp));
+  // Uhr: Zeitstempel im Advert (4 Byte nach dem 32-Byte-Schlüssel) gegen die Empfangszeit
+  let clock = null;
+  for (const a of adverts.slice(0, 3)) {
+    const d = fx.decodeRaw(str(a.raw_hex).toLowerCase());
+    if (!d || d.payload.length < 36) continue;
+    const ts = d.payload.readUInt32LE(32) * 1000; const rx = toMs(a.timestamp);
+    if (ts > 1.5e12 && rx) { clock = { s: Math.round((ts - rx) / 1000), at: rx }; break; }
+  }
+  const widths = new Map(); for (const a of adverts) for (const h of hopsOf(a)) bump(widths, h.length / 2);
+  const hops = mine.map((p) => Number(p.hop_count)).filter(Number.isFinite).sort((a, b) => a - b);
+  const direct = mine.filter((p) => Number(p.hop_count) === 0 && route(p) !== 2 && route(p) !== 3);
+  const dSnr = direct.map(snrOf).filter((s) => s != null);
+  const avg = (a) => (a.length ? Math.round((a.reduce((x, y) => x + y, 0) / a.length) * 10) / 10 : null);
+  const times = mine.map((p) => toMs(p.timestamp)).filter(Boolean);
+  const kinds = new Map(); for (const p of mine) bump(kinds, str(p.payload_type_name) || '?');
+  return {
+    since, total,
+    truncated: own.truncated || byWidth.some((x) => x.truncated),
+    sent: { n: mine.length, last: times.length ? Math.max(...times) : null, kinds: top(kinds, 6).map(([k, c]) => ({ kind: k, n: c })) },
+    relay, share1,
+    heard: { direct: { n: direct.length, snr: avg(dSnr), last: direct.length ? Math.max(...direct.map((p) => toMs(p.timestamp) || 0)) : null }, lastHop: { n: lastHop.n, snr: avg(lastHop.snr) } },
+    prev: top(prev, 5).map(([h, c]) => ({ ...label(h), n: c })), next: top(next, 5).map(([h, c]) => ({ ...label(h), n: c })),
+    ways: top(ways, 5).map(([w, c]) => ({ path: w.split('>').map(label), n: c })),
+    adverts: adverts.slice(0, 5).map((a) => { const path = hopsOf(a); return { id: a.id ?? null, t: toMs(a.timestamp), flood: route(a) === 0 || route(a) === 1, hops: Number(a.hop_count) || path.length, via: path.length ? label(path[0]) : null, snr: snrOf(a) }; }),
+    hashBytes: widths.size ? top(widths, 1)[0][0] : null,
+    medianHops: hops.length ? hops[Math.floor(hops.length / 2)] : null,
+    clock,
+    recent: recent.filter((r) => r.t).sort((a, b) => b.t - a.t).slice(0, 8),
+  };
+}
 // Steckbrief: Knoten (per ID) oder Kanal-Absender (per Name – nur Text, also nie ganz sicher)
 async function askProfile(id, name) {
   const n = id ? nodeById(id) : null;
@@ -98,6 +176,7 @@ async function askProfile(id, name) {
         out.via = [...via.values()].sort((a, b) => b.n - a.n).slice(0, 4);
         const times = ads.map((p) => toMs(p.timestamp)).filter(Boolean);
         out.adverts = { n: ads.length, truncated, perDay: times.length > 1 ? (ads.length / Math.max(1, (Math.max(...times) - Math.min(...times)) / 86400000)) : null };
+        out.traffic = await nodeTraffic(n);
       } catch (e) { if (e.status !== 403) throw e; out.packetForbidden = true; }
     }
     return out;

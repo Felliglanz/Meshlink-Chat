@@ -69,7 +69,7 @@ export function render() {
   if (isWide() && inApp()) {
     renderList(side);
     side.querySelectorAll('[data-conv]').forEach((b) => b.classList.toggle('active', S.view === 'chat' && b.dataset.conv === S.conv));
-    if (S.view === 'list') { renderEmptyMain(); return; }
+    if (S.view === 'list') { renderEmptyMain(); ensureNav(); return; }
   } else if (side.innerHTML) side.innerHTML = '';
   if (S.view === 'list') renderList();
   else if (S.view === 'chat') renderChat();

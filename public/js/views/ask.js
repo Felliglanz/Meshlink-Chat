@@ -183,6 +183,9 @@ const ANSWER = {
     if (r.twins?.length && mode !== 'origin') lines.push(L('warn', T('ask.twins', { n: r.twins.length, list: r.twins.slice(0, 4).map((x) => `${x.name} (${x.id.slice(3, 9)}…)`).join(', ') })));
     else if (mode === 'twins') lines.push(L('check', T('ask.noTwins', { name: r.name })));
     if (r.adverts?.n && mode === 'all') lines.push(L('megaphone', r.adverts.perDay != null && r.adverts.perDay > 48 ? T('ask.advertsMany', { n: nf(r.adverts.n), d: nf(r.adverts.perDay) }) : T('ask.adverts', { n: nf(r.adverts.n), d: r.adverts.perDay != null ? nf(r.adverts.perDay, 1) : '–' })));
+    // Verkehr der letzten 24 h (derselbe Steckbrief wie Karte und Node-Seite)
+    const tr = r.traffic;
+    if (tr && mode === 'all' && (tr.sent.n || tr.relay.n)) lines.push(L('pulse', T('ask.traffic', { sent: nf(tr.sent.n), relay: nf(tr.relay.n), pct: tr.total ? nf((tr.relay.n / tr.total) * 100, 1) : '–' })));
     if (r.msgs && mode === 'all') lines.push(L('chat', T('ask.msgs', { n: r.msgs.n, when: when(r.msgs.last), ch: r.msgs.channels.map((c) => c.name || channelName(c.index)).join(', ') || T('list.dms'), num: nf(r.msgs.n) })));
     if (!lines.length) lines.push(L('info', T('ask.nothing', { name: r.name })));
     const notes = [];

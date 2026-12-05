@@ -13,6 +13,7 @@ import { addDays, dayStart } from './stats.js';
 import { showOnMap, snrColor } from '../map/map.js';
 import { traceSnr } from '../map/trace.js';
 import { canAdmin } from './admin.js';
+import { loadProfile, profileClick, profileHtml } from './profile.js';
 
 // ------------------------------------------------------------------ Node-Details: Status, Verlauf, Traceroute
 
@@ -70,6 +71,7 @@ export function renderNode() {
   loadNodeTelemetry();
   loadTraces();
   loadContactPath();
+  if (S.source?.protocol === 'meshcore' && id.startsWith('mc:')) loadNodeProfile();
   const nn = node(id);
   if (nn?.type === 2 || nn?.type === 3) { loadNeighbours(false); if (S.source?.protocol === 'meshcore') loadReach(); }
 }
@@ -115,6 +117,11 @@ function renderNodeBody() {
       ${row('SNR', n.snr)}
       ${mc && n.id.startsWith('mc:') ? row(T('contact.key'), `${n.id.slice(3, 11)}…${n.id.slice(-8)}`) : row('ID', n.id.length > 24 ? `${n.id.slice(0, 19)}…` : n.id)}
     </section>
+    ${mc && n.id.startsWith('mc:') ? `
+    <section class="card prof-card">
+      <div class="card-head"><b>${T('prof.title')}</b><small>${T('prof.sub')}</small></div>
+      ${ni.prof ? profileHtml(ni.prof, true) : ni.profErr ? `<div class="muted">${esc(ni.profErr)}</div>` : `<div class="muted">${T('common.loading')}</div>`}
+    </section>` : ''}
     ${kind ? `
     <section class="card">
       <div class="card-head"><b>${kind === 'lpp' ? T('node.sensors') : 'Status'}</b>${lastTs ? `<small>${T('node.asOf', { ago: esc(ago(lastTs)) })}</small>` : ''}</div>
@@ -288,6 +295,11 @@ function reachMap(ni, n) {
   showOnMap({ kind: 'star', title: T('reach.mapTitle', { name: n.long || n.short || T('type.repeater') }), note: T('reach.mapNote'), center: { id: ni.id, label: n.long || n.short }, leaves });
 }
 
+// Steckbrief (24 h aus dem Paket-Log) – dieselben Daten wie im Karten-Overlay und in „Frag die App“
+async function loadNodeProfile() {
+  const id = S.ni.id;
+  try { const p = await loadProfile(id); if (S.ni?.id === id) { S.ni.prof = p; renderNodeBody(); } } catch (e) { if (S.ni?.id === id) { S.ni.profErr = e.message; renderNodeBody(); } }
+}
 async function loadContactPath() {
   const ni = S.ni;
   try { const r = await api(`/api/node/contact?id=${encodeURIComponent(ni.id)}`); if (S.ni === ni) ni.contact = r; } catch (e) { if (S.ni === ni) { ni.contact = { known: false }; ni.msg.conn = { err: true, text: permHint(e, 'nodes:read') }; } }
@@ -356,6 +368,7 @@ async function loadTraces() {
 }
 
 async function onNodeClick(e) {
+  if (profileClick(e)) return;
   const ni = S.ni;
   const rn = e.target.closest('[data-reach-node]');
   if (rn && ni) { go('node', rn.dataset.reachNode); return; }

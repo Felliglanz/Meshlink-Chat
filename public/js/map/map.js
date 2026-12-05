@@ -8,6 +8,7 @@ import { ICON, ic } from '../core/icons.js';
 import { closeSheet, openSheet, toast } from '../ui.js';
 import { myName } from '../data.js';
 import { go } from '../nav.js';
+import { closeNodeCard, openNodeCard } from './nodecard.js';
 import { canDm, TYPE, typeOf } from '../views/contacts.js';
 import { liveStart, liveStop } from './live.js';
 import { addTraceHop, drawTraceBuild, drawTraceLegs, sendCustomTrace } from './trace.js';
@@ -40,6 +41,7 @@ export function leaveMap() {
   clearInterval(S.live?.timer); if (S.live) { S.live.timer = null; S.live.active = 0; }
   clearInterval(S.mapTimer);
   S.mapTimer = null;
+  closeNodeCard();
   if (S.map) { S.map.remove(); S.map = null; }
 }
 
@@ -364,6 +366,13 @@ export function drawMap(fit) {
     if (S.traceBuild) {
       // Bau-Modus: Antippen nimmt Repeater/Room-Server in den Pfad auf (statt Popup)
       mk.on('click', () => addTraceHop(n));
+      mk.bindTooltip(esc(name), { direction: 'top', offset: [0, -6] });
+      mk.addTo(S.mapLayer);
+      continue;
+    }
+    if (!n.local) {
+      // Antippen: Steckbrief als Overlay (Karte und Live laufen weiter)
+      mk.on('click', () => openNodeCard(n));
       mk.bindTooltip(esc(name), { direction: 'top', offset: [0, -6] });
       mk.addTo(S.mapLayer);
       continue;
