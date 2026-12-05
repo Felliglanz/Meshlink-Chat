@@ -301,10 +301,13 @@ async function switchSource(id) {
 }
 
 let pollTimer = null;
-let polling = false;
-async function tick() {
-  if (polling) return;
-  polling = true;
+// Läuft schon ein Abgleich, warten Aufrufer auf genau diesen (statt sofort mit halbem Stand zurückzukehren)
+let polling = null;
+function tick() {
+  if (!polling) polling = runTick().finally(() => { polling = null; });
+  return polling;
+}
+async function runTick() {
   try {
     if (!state.source) await resolveSource();
     if (Date.now() - state.lastMeta > 60000) await refreshMeta();
@@ -315,8 +318,6 @@ async function tick() {
   } catch (e) {
     console.error('[poll]', e.status || '', e.message);
     setStatus(false, e.message);
-  } finally {
-    polling = false;
   }
 }
 function schedule(delay) {

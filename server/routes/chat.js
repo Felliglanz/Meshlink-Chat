@@ -10,7 +10,7 @@ const { NEXT } = require('./next');
 
 module.exports = async function chatRoutes(req, res, url, p, T) {
   if (p === '/api/bootstrap' && req.method === 'GET') {
-    if (!state.source) await tick();
+    if (!state.source || !state.lastMeta) await tick(); // gleich nach dem Start: ersten Abgleich abwarten
     const msgs = [...state.msgs.values()].map((e) => e.msg).sort((a, b) => a.ts - b.ts);
     return send(res, 200, { ...metaPayload(), messages: msgs, read: Object.fromEntries(state.read), connected: state.connected, error: state.error });
   }
