@@ -11,6 +11,7 @@ Was sich von Version zu Version geändert hat, in Alltagssprache. Die neueste Ve
 
 | Version | Datum | Das Wichtigste |
 |---|---|---|
+| [1.13](#1130--2026-12-05) | Dez. 2026 | Karte und Nodes im Detail: Live-Popup mit Text, Paket öffnen, Node-Steckbrief, @-Auswahl |
 | [1.12](#1120--2026-12-03) | Dez. 2026 | Kanäle im Netz: öffentliche Hashtag-Kanäle finden und hinzufügen |
 | [1.11](#1112--2026-12-03) | Dez. 2026 | Statistik mit Paket-Forensik, fremden Kanälen und Automatiken |
 | [1.10](#1107--2026-12-01) | Nov. 2026 | Server-Einstellungen in der App, Kanäle & Scopes, DM-Diagnose, lange Nachrichten teilen |
@@ -21,6 +22,28 @@ Was sich von Version zu Version geändert hat, in Alltagssprache. Die neueste Ve
 | [1.0–1.3](#130--2026-11-15) | Nov. 2026 | Erste Version, zwei Sprachen, Paketverkehr der Repeater |
 
 ---
+
+## 1.13.0 – 2026-12-05
+
+**Neu: Karte und Nodes im Detail** (MeshCore)
+
+- **Live-Karte:** Tippst du eine Paket-Spur an, steht im Fenster jetzt auch, **von wem** das Paket ist, in **welchem Kanal** und der **Text** (bei eigenen Kanälen, die MeshMonitor lesen kann; gekürzt, wenn es eng wird). Fremde Kanäle zeigen den gefundenen Hashtag-Namen oder die Kennung.
+- **Paket öffnen** direkt aus dem Live-Fenster: dasselbe Paket-Fenster wie im Analyzer, Byte für Byte, als Blatt über der Karte. Schließen führt zurück zur Karte, die weiterläuft; Zoom und Ausschnitt bleiben.
+- **Node-Steckbrief:** Node auf der Karte antippen öffnet ein Fenster über der Karte (PC rechts, Handy von unten: hochziehen = groß, runterwischen = zu). Es zeigt aus den letzten 24 Std. des Paket-Logs: Pakete von ihm, Adverts, wie viel er weitergeleitet hat (und welcher Anteil am Verkehr bei dir), wie du ihn hörst (direkt / als letzter Repeater, mit Ø SNR), Nachbarn im Weg, häufigste Wege und die letzten Pakete zum Antippen. Dazu Entfernung und Richtung von dir.
+- **Ganzer Steckbrief** auf der Node-Seite, zusätzlich mit Pakettypen, letzten Adverts, Kennungsbreite im Weg und Uhr-Abweichung des Nodes. „Frag die App“ nennt den Verkehr der letzten 24 Std. ebenfalls.
+- Ehrlich gerechnet: Alles nur aus Sicht deines Companions. Teilen sich mehrere Nodes eine 1-Byte-Kennung, zählen solche Treffer als „unsicher“, es wird nie geraten.
+- **@-Auswahl im Kanal:** `@` tippen zeigt, wer in diesem Kanal geschrieben hat, die neuesten zuerst. Weitertippen filtert, Antippen oder Enter setzt `@[Name]` ein.
+- Verlässt du die Karte mit offenem Fenster, läuft im Hintergrund nichts weiter (keine Abrufe, keine Animationen).
+
+**Verbessert**
+
+- **Lange Nachrichten teilen:** Die Teile sind jetzt gleich lang statt „erster randvoll, Rest im letzten“, und jeder Teil bleibt mindestens 10 Bytes unter der Grenze (notfalls ein Teil mehr, höchstens 4). Volle Pakete sind am längsten in der Luft und gingen öfter verloren, gerade der erste Teil.
+- Live-Karte: „ohne Position“ zählt nicht mehr die Pakete mit, die nur übersprungen wurden, weil gerade zu viele gleichzeitig flogen. Die stehen jetzt getrennt als „übersprungen“ da.
+- Breite Ansicht: Die Leiste unten erscheint sofort, auch wenn nur die Chatliste offen ist.
+
+**Intern, keine sichtbare Änderung**
+
+- Der Server ist von einer großen Datei in Module nach Thema aufgeteilt (`server/*.js`, `server/routes/`). Geprüft, indem alter und neuer Server dieselben Antworten liefern.
 
 ## 1.12.0 – 2026-12-03
 

@@ -29,7 +29,7 @@ Gebaut für **MeshCore**. Meshtastic-Quellen bekommen den Grundumfang (Chat, Kon
 
 ## Was kann MeshLink Chat?
 
-💬 **Chatten wie gewohnt.** Kanäle und Direktnachrichten, Antworten, Reaktionen, Erwähnungen mit `@`, Zustellhaken,
+💬 **Chatten wie gewohnt.** Kanäle und Direktnachrichten, Antworten, Reaktionen, Erwähnungen mit `@` (Auswahl aus den Leuten im Kanal), Zustellhaken,
 ungelesen-Markierung, Suche. Läuft als installierbare PWA auf iPhone, Android und am PC, dort mit Chatliste und
 Chat nebeneinander.
 
@@ -39,7 +39,9 @@ empfangenen Nachrichten siehst du den Weg zu dir, auf Wunsch auf der Karte mit K
 
 🗺️ **Eine Karte, die mitdenkt.** Alle Nodes mit Position, Verbindungslinien aus echten Nachrichtenwegen, acht
 Kartenstile und Vollbild. Mit **⚡ Live** fliegt jedes Paket als farbiger Punkt über die Repeater zu dir, an jedem
-Repeater läuft eine kleine Welle aus. Die Spur bleibt kurz stehen; tippst du sie an, siehst du Typ, Weg, Strecke und SNR.
+Repeater läuft eine kleine Welle aus. Die Spur bleibt kurz stehen; tippst du sie an, siehst du Typ, Absender, Kanal, Text
+(soweit lesbar), Weg, Strecke und SNR, und **Paket öffnen** zerlegt es Byte für Byte. Ein Node antippen zeigt seinen
+**Steckbrief**: Pakete, Weiterleitungen, wie du ihn hörst, Nachbarn im Weg, häufigste Wege, letzte Adverts.
 
 🔬 **Paket-Analyzer.** MeshMonitors Paket-Log als filterbare Liste: nach Typ, Route, Repeater oder Absender.
 Ein Tipp zerlegt das Paket **Byte für Byte** in farbige Felder: Header, Pfad, Schlüssel, Signatur, Position, MAC …
@@ -296,14 +298,20 @@ Vor jeder Übertragung prüft das Skript die Syntax aller Dateien. Dabei geht ni
 <details>
 <summary><b>🗺️ Karte</b></summary>
 
-- Nodes mit Position aus den letzten 24 h / 3 / 7 / 30 Tagen; jedes Popup zeigt Entfernung und Richtung von dir.
+- Nodes mit Position aus den letzten 24 h / 3 / 7 / 30 Tagen.
+- **Node antippen:** Steckbrief als Fenster über der Karte (PC rechts, Handy von unten: hochziehen = groß,
+  runterwischen = zu), mit Entfernung und Richtung von dir und dem Verkehr der letzten 24 h aus dem Paket-Log. Nur aus
+  Sicht deines Companions; teilen sich mehrere Nodes eine 1-Byte-Kennung, zählen solche Treffer als „unsicher“.
+  **Ganzer Steckbrief** öffnet die Node-Seite mit allen Angaben (Adverts, Uhr, Kennungsbreite …).
 - **〰 Linien:** im Weg empfangener Nachrichten gesehen (durchgezogen), direkt gehört (gestrichelt),
   Repeater-Nachbarn (gepunktet).
 - **Kartenstil** (oben rechts): Automatisch, OpenStreetMap, Dunkel, Dunkelgrau, Hellgrau, Humanitarian, Satellit,
   Topografisch. Es sind nur Dienste ohne API-Schlüssel dabei; die Kacheln lädt dein Gerät direkt vom Anbieter.
 - **Vollbild** (darunter): zurück per Knopf, Zurück-Geste oder Esc.
 - **⚡ Live:** Der Server fragt das Paket-Log alle 3 s ab, aber nur, solange eine Karte mit Live offen ist. Das ist ein
-  Abruf für alle Geräte. Farben: Advert, Kanal, DM, ACK, Pfad, Trace, Abfrage. Die Spur bleibt ~12 s antippbar.
+  Abruf für alle Geräte. Farben: Advert, Kanal, DM, ACK, Pfad, Trace, Abfrage. Die Spur bleibt ~12 s antippbar;
+  **Paket öffnen** zeigt das Paket wie im Analyzer, Schließen führt zurück zur weiterlaufenden Karte. Verlässt du die
+  Karte, läuft im Hintergrund nichts weiter.
 - **Fokus:** Zeigt die Karte einen Weg, eine Traceroute, Nachbarn oder Reach, siehst du nur die beteiligten Nodes,
   und Live pausiert. „Alle Nodes“ blendet den Rest wieder ein, ✕ beendet den Fokus.
 - **🧭 Trace:** Repeater der Reihe nach antippen (der letzte ist das Ziel), dann „Senden“. Die Trace läuft hin und

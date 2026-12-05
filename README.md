@@ -29,7 +29,7 @@ Built for **MeshCore**. Meshtastic sources get the basics (chat, contacts, map).
 
 ## What can MeshLink Chat do?
 
-💬 **Chat as usual.** Channels and direct messages, replies, reactions, mentions with `@`, delivery ticks,
+💬 **Chat as usual.** Channels and direct messages, replies, reactions, mentions with `@` (pick from the people in the channel), delivery ticks,
 unread markers, search. Runs as an installable PWA on iPhone, Android and desktop, where the chat list and the
 chat sit side by side.
 
@@ -39,7 +39,9 @@ see the path to you, optionally on the map with the distance of each leg.
 
 🗺️ **A map that thinks along.** All nodes with a position, links from real message paths, eight map styles and
 full screen. With **⚡ Live**, every packet flies as a coloured dot via the repeaters to you, with a small ripple
-at each repeater. The trail stays for a moment; tap it to see type, path, distance and SNR.
+at each repeater. The trail stays for a moment; tap it to see type, sender, channel, text (where readable), path,
+distance and SNR, and **Open packet** breaks it down byte by byte. Tapping a node shows its **profile**: packets,
+relays, how you hear it, neighbours on paths, most common paths, latest adverts.
 
 🔬 **Packet analyzer.** MeshMonitor's packet log as a filterable list: by type, route, repeater or sender.
 One tap breaks the packet down **byte by byte** into coloured fields: header, path, key, signature, position, MAC …
@@ -297,14 +299,20 @@ if something is broken.
 <details>
 <summary><b>🗺️ Map</b></summary>
 
-- Nodes with a position from the last 24 h / 3 / 7 / 30 days; every popup shows distance and direction from you.
+- Nodes with a position from the last 24 h / 3 / 7 / 30 days.
+- **Tap a node:** its profile as a panel over the map (desktop on the right, phone from the bottom: drag up = large,
+  swipe down = close), with distance and direction from you and the last 24 h of traffic from the packet log. Only as
+  seen by your companion; when several nodes share a 1-byte ID, such matches count as “uncertain”.
+  **Full profile** opens the node page with everything (adverts, clock, ID width …).
 - **〰 Links:** seen in the path of received messages (solid), heard directly (dashed), repeater neighbours (dotted).
 - **Map style** (top right): Automatic, OpenStreetMap, Dark, Dark grey, Light grey, Humanitarian, Satellite,
   Topographic. Only services without an API key are included; your device loads the tiles directly from the
   provider.
 - **Full screen** (below it): back via the button, back gesture or Esc.
 - **⚡ Live:** the server polls the packet log every 3 s, but only while a map with live is open. That's one poll
-  for all devices. Colours: advert, channel, DM, ACK, path, trace, query. The trail stays tappable for ~12 s.
+  for all devices. Colours: advert, channel, DM, ACK, path, trace, query. The trail stays tappable for ~12 s;
+  **Open packet** shows the packet as in the analyzer, closing returns to the still running map. When you leave the
+  map, nothing keeps running in the background.
 - **Focus:** when the map shows a path, a traceroute, neighbours or reach, you only see the nodes involved and
   live pauses. "All nodes" shows the rest again, ✕ ends the focus.
 - **🧭 Trace:** tap repeaters in order (the last one is the target), then "Send". The trace goes there and back,

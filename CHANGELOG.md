@@ -11,6 +11,7 @@ What changed from version to version, in plain words. The newest version is at t
 
 | Version | Date | Highlights |
 |---|---|---|
+| [1.13](#1130--2026-12-05) | Dec 2026 | Map and nodes in detail: live popup with text, open packet, node profile, @ picker |
 | [1.12](#1120--2026-12-03) | Dec 2026 | Channels on the mesh: find and add public hashtag channels |
 | [1.11](#1112--2026-12-03) | Dec 2026 | Statistics with packet forensics, foreign channels and automations |
 | [1.10](#1107--2026-12-01) | Nov 2026 | Server settings in the app, channels & scopes, DM diagnosis, splitting long messages |
@@ -21,6 +22,28 @@ What changed from version to version, in plain words. The newest version is at t
 | [1.0–1.3](#130--2026-11-15) | Nov 2026 | First version, two languages, repeater packet traffic |
 
 ---
+
+## 1.13.0 – 2026-12-05
+
+**New: map and nodes in detail** (MeshCore)
+
+- **Live map:** Tapping a packet trail now also shows **who sent** it, in **which channel**, and the **text** (for your own channels that MeshMonitor can read; shortened when space is tight). Foreign channels show the found hashtag name or the ID.
+- **Open packet** right from the live window: the same packet window as in the analyzer, byte by byte, as a sheet over the map. Closing returns to the map, which keeps running; zoom and position stay.
+- **Node profile:** Tapping a node on the map opens a panel over the map (desktop on the right, phone from the bottom: drag up = large, swipe down = close). From the last 24 h of the packet log it shows packets from the node, adverts, how much it relayed (and its share of the traffic you hear), how you hear it (directly / as the last repeater, with average SNR), neighbours on paths, most common paths and the latest packets to tap. Plus distance and direction from you.
+- **Full profile** on the node page, additionally with packet types, latest adverts, ID width on paths and the node's clock offset. “Ask the app” mentions the last 24 h of traffic as well.
+- Counted honestly: everything only as seen by your companion. When several nodes share a 1-byte ID, such matches count as “uncertain”; nothing is guessed.
+- **@ picker in channels:** typing `@` shows who wrote in this channel, newest first. Keep typing to filter; tap or Enter inserts `@[Name]`.
+- Leaving the map with a window open leaves nothing running in the background (no polling, no animations).
+
+**Improved**
+
+- **Splitting long messages:** parts are now the same length instead of “first one full, rest in the last”, and every part stays at least 10 bytes below the limit (one more part if needed, at most 4). Full packets are on air the longest and got lost more often, especially the first part.
+- Live map: “without position” no longer counts packets that were only skipped because too many were flying at once. Those now show separately as “skipped”.
+- Wide layout: the bottom bar appears right away, also when only the chat list is open.
+
+**Internal, no visible change**
+
+- The server is split from one big file into modules by topic (`server/*.js`, `server/routes/`). Checked by comparing that the old and new server give the same answers.
 
 ## 1.12.0 – 2026-12-03
 

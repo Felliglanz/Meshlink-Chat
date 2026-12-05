@@ -4,7 +4,7 @@
    der Ansicht, ein noch laufender Abruf wird verworfen. */
 
 import { T } from '../core/i18n.js';
-import { ago, esc } from '../core/util.js';
+import { ago, compass, distKm, esc, fmtKm } from '../core/util.js';
 import { S } from '../core/state.js';
 import { ICON, ic } from '../core/icons.js';
 import { node } from '../data.js';
@@ -32,6 +32,8 @@ export function openNodeCard(n0) {
   const my = seq;
   const n = node(n0.id) || n0;
   const t = typeOf(n);
+  const me = (S.mapData?.nodes || []).find((x) => x.local);
+  const far = me && n.lat != null && me.lat != null ? T('map.fromYou', { km: fmtKm(distKm(me, n)), dir: compass(me, n) }) : '';
   const el = document.createElement('aside');
   el.id = 'node-card';
   el.className = 'node-card';
@@ -44,6 +46,7 @@ export function openNodeCard(n0) {
         <b>${esc(n.long || n.short || n.id)}</b>
         <small>${t ? `${ic(t.icon)}${esc(t.label)}` : 'Node'} · <span class="nc-st">${stateHtml(n.lastHeard)}</span>${n.id.startsWith('mc:') ? ` · <code>${esc(n.id.slice(3, 11))}</code>` : ''}</small>
         <small><span class="nc-last">${esc(T('nc.lastActive', { ago: ago(n.lastHeard) }))}</span>${n.hops != null ? ` · ${esc(n.hops ? T('common.hops', { n: n.hops }) : T('common.direct'))}` : ''}${n.snr != null ? ` · SNR ${esc(n.snr)}` : ''}</small>
+        ${far ? `<small>${ic('pin')}${far}</small>` : ''}
       </div>
       <button class="icon-btn nc-close" data-nc="close" aria-label="${esc(T('common.close'))}">${ICON.close || '✕'}</button>
     </header>
