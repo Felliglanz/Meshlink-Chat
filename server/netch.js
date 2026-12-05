@@ -29,6 +29,28 @@ function knownChannelHashes() {
   }
   return m;
 }
+// Kanal, Absender und Text eines Pakets für Live-Karte und Paket-Fenster (eine Stelle für beide).
+// Kanal: aus der Kennung im Rohpaket – eigener Kanal (Schlüssel des Companions) oder gefundener Hashtag-Name, sonst
+// nur die Kennung. Absender und Text nur, wenn MeshMonitor das Paket entschlüsseln konnte (eigene Kanäle, eigene DMs).
+// known = knownChannelHashes(), damit eine ganze Seite Pakete den Schlüssel-Hash nur einmal rechnet.
+function packetText(pk, known = knownChannelHashes()) {
+  const out = { chan: null, sender: null, text: null };
+  if (str(pk.payload_type_name) === 'GRP_TXT' || Number(pk.payload_type) === 5) {
+    const d = fx.decodeRaw(str(pk.raw_hex).toLowerCase());
+    const h = d && d.payload.length ? d.payload[0].toString(16).padStart(2, '0') : null;
+    if (h) {
+      const own = known.get(h);
+      out.chan = own ? { hash: h, name: own.map((c) => c.name).join(' / '), own: true }
+        : { hash: h, name: guessedNames.has(h) ? `#${guessedNames.get(h).replace(/^#/, '')}` : null, own: false };
+    }
+  }
+  if (typeof pk.plaintext === 'string' && pk.plaintext) {
+    const s = out.chan ? splitSender(pk.plaintext) : { from: null, text: pk.plaintext };
+    out.sender = s.from ? s.from.slice(0, 40) : null;
+    out.text = s.text.slice(0, 400);
+  }
+  return out;
+}
 // Gefundene Namen fremder Hashtag-Kanäle (nur im Speicher; Hash -> Name), damit die App sie nicht neu prüfen muss
 const guessedNames = new Map();
 const guessedVia = new Map(); // Kennung -> wie gefunden: list | mention | test (für den Hinweis in „Kanäle im Netz“)
@@ -172,4 +194,4 @@ function channelSamples(hash) {
 
 // Weg einer empfangenen Nachricht mit Repeater-Namen
 
-module.exports = { tzOf, guessedNames, guessedVia, forensicsOut, netChannels, channelSamples };
+module.exports = { packetText, knownChannelHashes, tzOf, guessedNames, guessedVia, forensicsOut, netChannels, channelSamples };

@@ -7,6 +7,8 @@ import { api } from '../core/api.js';
 import { ic } from '../core/icons.js';
 import { node } from '../data.js';
 import { mapPoint, mapScale } from './map.js';
+import { openPacket, pkChannel } from './packets.js';
+import { toast } from '../ui.js';
 
 // ------------------------------------------------------------------ Live-Pakete auf der Karte
 // Jedes gehörte Paket fliegt als Punkt vom Absender über die Repeater (soweit Position bekannt) zu dir.
@@ -16,11 +18,11 @@ const LIVE_KINDS = {
   PATH: ['#c99a00', T('pk.tPath')], TRACE: ['#ff4fa3', 'Trace'], REQ: ['#3a8fd6', T('live.query')], RESPONSE: ['#3a8fd6', T('live.query')], ANON_REQ: ['#3a8fd6', T('live.query')],
 };
 export const liveKind = (k) => LIVE_KINDS[k] || ['#6b7a74', T('stats.typeOther')];
-S.live = { on: load('mapLive', false), after: 0, timer: null, active: 0, recent: [], noPos: 0 };
+S.live = { on: load('mapLive', false), after: 0, timer: null, active: 0, recent: [], noPos: 0, skipped: 0 };
 
 export function liveStart() {
   clearInterval(S.live.timer);
-  S.live.after = 0; S.live.recent = []; S.live.noPos = 0; S.live.first = true; S.live.err = null;
+  S.live.after = 0; S.live.recent = []; S.live.noPos = 0; S.live.skipped = 0; S.live.first = true; S.live.err = null;
   $('#live-legend')?.classList.remove('hidden');
   drawLiveLegend();
   livePoll();
@@ -67,7 +69,8 @@ function liveFly(f) {
     const last = pts[pts.length - 1];
     if (!last || last[0] !== p.lat || last[1] !== p.lon) pts.push([p.lat, p.lon]);
   }
-  if (pts.length < 2 || S.live.active >= 30) { S.live.noPos++; return; }
+  if (pts.length < 2) { S.live.noPos++; return; } // weniger als zwei bekannte Punkte: nichts zu zeichnen
+  if (S.live.active >= 30) { S.live.skipped++; return; } // gerade zu viel auf einmal: nicht als „ohne Position“ zählen
   S.live.active++;
   const [color] = liveKind(f.kind);
   const opt = { pane: 'livePane', interactive: false };
@@ -137,8 +140,9 @@ function liveGhost(f, line, pts) {
     g.w = g.w || line.options.weight;
     line.setStyle({ opacity: 1, weight: g.w * 1.6 });
     line.bringToFront();
-    L.popup({ className: 'live-pop', maxWidth: 260, autoPanPadding: [16, 16] }).setLatLng(e.latlng).setContent(livePacketHtml(f)).openOn(S.map)
+    const pop = L.popup({ className: 'live-pop', maxWidth: 280, autoPanPadding: [16, 16] }).setLatLng(e.latlng).setContent(livePacketHtml(f)).openOn(S.map)
       .on('remove', () => { g.open = false; g.until = Math.max(g.until, Date.now() + 3000); line.setStyle({ opacity: 0.35, weight: g.w }); });
+    pop.getElement()?.querySelector('[data-live-open]')?.addEventListener('click', () => liveOpenPacket(f));
   });
   const tick = () => {
     if (!S.map || !S.liveLayer?.hasLayer(line)) return;
@@ -190,7 +194,7 @@ function liveDistanceRows(f, row) {
 function livePacketHtml(f) {
   const [color, label] = liveKind(f.kind);
   const fromNode = f.from ? node(f.from) : null;
-  let from = f.name || fromNode?.long || fromNode?.short || null;
+  let from = f.name || f.sender || fromNode?.long || fromNode?.short || null;
   if (!from && f.src) { const n = liveOrigin(f); from = n ? n.long || n.short : `#${f.src}`; }
   const hops = f.hops ?? f.path.length;
   const way = [from || T('common.unknown'), ...f.path.map(liveHopName), T('common.you')];
@@ -201,13 +205,25 @@ function livePacketHtml(f) {
   return `<div class="map-pop live-pkt">
     <div class="lp-head"><i style="background:${color}"></i><b>${esc(label)}</b><small>${esc(f.kind || '')}</small><span>${ago < 60 ? T('live.agoS', { n: ago }) : T('live.agoMin', { n: Math.round(ago / 60) })}</span></div>
     ${row(T('pk.rFrom'), esc(from || T('common.unknown')))}
+    ${f.chan ? row(T('pk.rChannel'), esc(pkChannel(f.chan))) : ''}
+    ${f.text ? `<div class="lp-text">${esc(f.text)}</div>` : ''}
     ${row(T('pk.rPath'), way.map(esc).join(' › '))}
     ${row('Hops', `${nf(hops)}${hops === 0 ? ` (${T('pk.heardDirect')})` : ''}${route ? ` · ${esc(route)}` : ''}`)}
     ${liveDistanceRows(f, row)}
     ${row(T('pk.rAtYou'), esc(sig))}
     ${row(T('pk.rSize'), f.size != null ? esc(T('pk.nBytes', { n: nf(f.size) })) : '')}
     ${row(T('live.time'), esc(new Date(f.t).toLocaleTimeString(LOC)))}
+    ${f.id != null ? `<button class="route-map lp-open" data-live-open>${ic('pulse')}${T('live.openPacket')}</button>` : ''}
   </div>`;
+}
+// „Paket öffnen“: das eine Paket frisch vom Server holen (Rohdaten für die Aufschlüsselung) und im selben Fenster
+// zeigen wie der Paket-Analyzer – als Blatt über der Karte; Schließen = zurück zur laufenden Karte.
+async function liveOpenPacket(f) {
+  try {
+    const r = await api(`/api/packet?id=${encodeURIComponent(f.id)}&t=${f.t}`);
+    if (S.view !== 'map' || !S.map) return; // inzwischen woanders hin gewechselt: nichts mehr aufmachen
+    openPacket(r.packet);
+  } catch (e) { toast(e.status === 404 ? T('pk.gone') : e.message); }
 }
 function drawLiveLegend() {
   const el = $('#live-legend');
@@ -217,5 +233,5 @@ function drawLiveLegend() {
   const n = S.live.recent.length;
   const seen = [...new Set(S.live.recent.map((x) => liveKind(x.kind)[1]))];
   const kinds = Object.values(LIVE_KINDS).filter(([, l], i, a) => a.findIndex(([, l2]) => l2 === l) === i);
-  el.innerHTML = `<span class="live-dot">${ic('bolt')}<b>Live</b>&nbsp;${S.live.err ? `<em class="tb-err">${esc(S.live.err)}</em>` : `${T('live.perMin', { n, num: nf(n) })}${S.live.noPos ? ` · ${T('live.noPosCount', { n: nf(S.live.noPos) })}` : ''}`}</span>${kinds.map(([c, l]) => `<span class="${seen.includes(l) ? '' : 'dim'}"><b class="lg-line" style="border-color:${c}"></b>${esc(l)}</span>`).join('')}`;
+  el.innerHTML = `<span class="live-dot">${ic('bolt')}<b>Live</b>&nbsp;${S.live.err ? `<em class="tb-err">${esc(S.live.err)}</em>` : `${T('live.perMin', { n, num: nf(n) })}${S.live.noPos ? ` · ${T('live.noPosCount', { n: nf(S.live.noPos) })}` : ''}${S.live.skipped ? ` · ${T('live.skipCount', { n: nf(S.live.skipped) })}` : ''}`}</span>${kinds.map(([c, l]) => `<span class="${seen.includes(l) ? '' : 'dim'}"><b class="lg-line" style="border-color:${c}"></b>${esc(l)}</span>`).join('')}`;
 }

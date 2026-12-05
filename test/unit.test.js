@@ -56,6 +56,13 @@ test('Lange Nachrichten teilen: jeder Teil passt, Nummer dran, keine kaputten Ze
   // Ohne Leerzeichen wird hart getrennt, Emoji bleiben trotzdem ganz
   const emo = splitMessage('😀'.repeat(60), 100);
   assert.ok(emo && emo.parts.every((p) => b(p) <= 100 && !p.includes('�')));
+  // Luft und gleichmäßig: kein Teil randvoll, wenn es auch anders geht; Teil 1 nicht viel länger als der Rest
+  const { SPLIT_RESERVE } = await import('../public/js/chat/split.js');
+  for (const len of [170, 260, 400]) {
+    const s = splitMessage('Das ist ein Test mit einigen Wörtern. '.repeat(20).slice(0, len), 140);
+    assert.ok(s.parts.every((p) => b(p) <= 140 - SPLIT_RESERVE), `${len}: ${s.parts.map(b)}`);
+    assert.ok(b(s.parts[0]) - Math.min(...s.parts.map(b)) < 45, `${len}: ${s.parts.map(b)}`);
+  }
   // Mehr als 4 Teile: nicht teilen
   assert.strictEqual(splitMessage('wort '.repeat(200), 145), null);
 });

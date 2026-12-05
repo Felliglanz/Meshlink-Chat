@@ -184,6 +184,13 @@ if (process.env.MOCK_PROTO === 'meshcore') {
       packets.unshift({ protocol: 'meshcore', id: pkid++, timestamp: Date.now(), payload_type: type, payload_type_name: name, route_type_name: path.length ? 'FLOOD' : 'DIRECT',
         hop_count: path.length, path_hops: path, snr: Math.round((-10 + Math.random() * 22) * 4) / 4, rssi: -120 + Math.floor(Math.random() * 40), payload_size: 30,
         src_hash: spk.slice(0, 2), sender_public_key: name === 'ADVERT' ? spk : null });
+      // Kanal-Pakete mit Kanal-Kennung im Rohpaket: Public mit Klartext (wie von MeshMonitor entschlüsselt), sonst fremd
+      if (type === 5) {
+        const own = Math.random() < 0.6;
+        const ch = own ? crypto.createHash('sha256').update(Buffer.from('8b3387e9c5cdea6ac9e5edbaa115cd72', 'hex')).digest()[0] : 0x3c;
+        Object.assign(packets[0], { raw_hex: Buffer.concat([Buffer.from([(5 << 2) | (path.length ? 1 : 2), path.length, ...path.map((h) => parseInt(h, 16))]), Buffer.from([ch]), crypto.randomBytes(34)]).toString('hex'),
+          plaintext: own ? ['Alex: Moin in die Runde, hört mich jemand über den Nordhang-Repeater? Bin gerade unterwegs und teste die Reichweite vom Auto aus.', 'Chris Mobil: Ja, laut und klar!', 'Joe: Test 3'][Math.floor(Math.random() * 3)] : null });
+      }
       if (packets.length > 3000) packets.length = 3000;
       setTimeout(liveTick, 700 + Math.random() * 1300);
     };

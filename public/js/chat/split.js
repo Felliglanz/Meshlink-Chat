@@ -27,7 +27,7 @@ function cut(text, limit, mode) {
   // mode 0: Satzende, sonst Leerzeichen · 1: nur Leerzeichen · 2: hart (wenn sonst zu viele Teile)
   let best = -1;
   if (mode === 0) for (const m of head.matchAll(/[.!?…](?=\s)|\n/g)) best = m.index + m[0].length;
-  if (best >= head.length * 0.5) at = best;
+  if (best >= head.length * 0.75) at = best;
   else if (mode < 2) {
     const sp = Math.max(head.lastIndexOf(' '), head.lastIndexOf('\n'));
     if (sp >= head.length * 0.3) at = sp;
@@ -53,15 +53,32 @@ function chunks(text, limit, maxParts, mode) {
   return out;
 }
 
+// Luft unter der Höchstlänge, wenn es ohne zusätzlichen Teil geht: volle Pakete sind am längsten in der Luft und gehen
+// im Mesh am ehesten verloren (Kollision) – gerade der erste Teil war sonst immer randvoll.
+export const SPLIT_RESERVE = 10;
+
+// Kleinste Teil-Länge zwischen lo und hi, mit der der Text in n Teile passt (null = passt nicht)
+function smallestLimit(t, lo, hi, n, mode) {
+  if (!chunks(t, hi, n, mode)) return null;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (chunks(t, mid, n, mode)) hi = mid; else lo = mid + 1; }
+  return hi;
+}
+
 // -> null (passt in eine Nachricht oder gar nicht) oder { parts: ['… (1/2)', …], raw: ['…', …] }
+// So wenige Teile wie möglich, und die gleichmäßig lang statt „erster voll, Rest im letzten“.
 export function splitMessage(text, max, maxParts = SPLIT_MAX_PARTS) {
   const t = String(text || '').trim();
   if (!t || bytes(t) <= max) return null;
-  // So wenige Teile wie möglich; innerhalb dieser Anzahl die schönste Trennung
-  for (let n = 2; n <= maxParts; n++) {
-    for (const mode of [0, 1, 2]) {
-      const raw = chunks(t, max - bytes(suffix(n, n)), n, mode);
-      if (raw) return { parts: raw.map((r, i) => r + suffix(i + 1, raw.length)), raw };
+  // Erst mit Luft (notfalls ein Teil mehr), nur wenn das nicht in maxParts passt randvoll
+  for (const reserve of [SPLIT_RESERVE, 0]) {
+    for (let n = 2; n <= maxParts; n++) {
+      const cap = max - bytes(suffix(n, n)) - reserve;
+      for (const mode of [0, 1, 2]) {
+        if (!chunks(t, cap, n, mode)) continue;
+        // gleichmäßig: die kleinste Länge, mit der es in n Teile passt (getrennt wird trotzdem an Satzende/Leerzeichen)
+        const raw = chunks(t, smallestLimit(t, Math.ceil(bytes(t) / n), cap, n, mode), n, mode);
+        return { parts: raw.map((r, i) => r + suffix(i + 1, raw.length)), raw };
+      }
     }
   }
   return null;

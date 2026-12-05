@@ -8,6 +8,7 @@ import { ICON, ic } from '../core/icons.js';
 import { closeSheet, openSheet, permHint, toast } from '../ui.js';
 import { node } from '../data.js';
 import { showOnMap } from './map.js';
+import { go } from '../nav.js';
 import { liveKind } from './live.js';
 
 // ------------------------------------------------------------------ Paket-Analyzer
@@ -51,6 +52,7 @@ function pkFrom(p) {
     if (!p.from) { const k = d?.fields.find((f) => f.pk)?.pk; if (k) p.from = `mc:${k}`; }
   }
   if (p.name) return p.name;
+  if (p.sender) return p.sender; // Kanal-Nachricht, von MeshMonitor entschlüsselt
   const n = p.from ? node(p.from) : null;
   if (n) return n.long || n.short;
   if (p.src) return pkHashName(p.src, true) || `#${p.src}`;
@@ -349,10 +351,16 @@ function pkDraw() {
   S.pk.list.forEach((p) => { delete p._new; });
 }
 
-// ---- Detail: Zusammenfassung + Byte-Aufschlüsselung
-function openPacket(id) {
-  const p = S.pk.list.find((x) => String(x.id) === String(id));
+// Kanal eines Kanal-Pakets: eigener Kanal, gefundener Hashtag oder nur die Kennung
+export const pkChannel = (c) => (c ? c.name || T('pk.chanUnknown', { hash: c.hash }) : '');
+
+// ---- Detail: Zusammenfassung + Byte-Aufschlüsselung. Ein Fenster für alle Absprünge: Paket-Liste und Live-Karte.
+// id = Paket aus der geladenen Liste, oder gleich das Paket selbst (aus der Karte, vom Server einzeln geholt).
+// Schließen führt zurück, wo man war – die Karte darunter läuft weiter.
+export function openPacket(id) {
+  const p = typeof id === 'object' ? id : S.pk.list.find((x) => String(x.id) === String(id));
   if (!p) return;
+  const fromMap = S.view !== 'packets';
   const d = p.raw ? pkDecode(p.raw) : null;
   const color = pkColor(p);
   const from = pkFrom(p);
@@ -366,7 +374,8 @@ function openPacket(id) {
     <div class="map-pop live-pkt pk-detail">
       <div class="lp-head"><i style="background:${color}"></i><b>${esc(pkTypeLabel(p))}</b><small>${esc(pkKind(p))}</small><span>${esc(new Date(p.t).toLocaleString(LOC))}</span></div>
       ${row(T('pk.rFrom'), esc(from || T('common.unknown')))}
-      ${p.text ? row(T('pk.rText'), esc(p.text)) : ''}
+      ${p.chan ? row(T('pk.rChannel'), esc(pkChannel(p.chan))) : ''}
+      ${p.text ? row(T('pk.rText'), esc(p.sender && p.text.startsWith(`${p.sender}: `) ? p.text.slice(p.sender.length + 2) : p.text)) : ''}
       ${way ? row(T('pk.rPath'), way.map(esc).join(' › ')) : ''}
       ${row('Hops', `${nf(hops)}${hops === 0 ? ` (${T('pk.heardDirect')})` : ''} · ${esc(PK_ROUTE_LABEL[p.route] || p.routeName || '?')}`)}
       ${row(T('pk.rAtYou'), [p.snr != null ? `SNR ${nf(p.snr, 2)} dB` : '', p.rssi != null ? `RSSI ${p.rssi} dBm` : ''].filter(Boolean).join(' · '))}
@@ -409,7 +418,7 @@ function openPacket(id) {
     if (act === 'via' || act === 'from') {
       closeSheet();
       if (act === 'via') { S.pk.f.via = p.path[p.path.length - 1]; S.pk.f.q = ''; const q = $('#pk-q'); if (q) q.value = S.pk.f.via; } else S.pk.f.from = p.from.slice(3);
-      pkLoad(true);
+      if (fromMap) go('packets'); else pkLoad(true); // aus der Karte: Analyzer mit diesem Filter öffnen
     }
   });
 }

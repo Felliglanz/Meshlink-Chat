@@ -5,7 +5,6 @@ const fx = require('./forensics');
 const { state } = require('./state');
 const { asArray, mcPath, mm, sp, str, toMs, unwrap } = require('./upstream');
 const { ECHO_WINDOW_MS, bump, distKm, fetchPackets, nodeById, nodeByName, pkOf, posOf, senderName, top } = require('./nodes');
-const { live } = require('./live');
 const { buildMsg, fetchReactions } = require('./msgs');
 const { TRAFFIC_GAP } = require('./repeaters');
 

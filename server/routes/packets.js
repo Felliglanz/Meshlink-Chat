@@ -1,13 +1,34 @@
 'use strict';
 // API: Live-Pakete, Paket-Analyzer, Reach.
-const path = require('node:path');
 const { state } = require('../state');
 const { asArray, mm, sp, str, toMs } = require('../upstream');
 const { bump, nodeById, pkOf } = require('../nodes');
 const { mmError, send } = require('../http');
 const { live, liveWanted } = require('../live');
 const { tick } = require('../poll');
+const { knownChannelHashes, packetText } = require('../netch');
 const { NEXT } = require('./next');
+
+// Ein Paket für Paket-Analyzer und Paket-Fenster (auch aus der Live-Karte): verschlankt, Kanal/Absender/Text über packetText
+const num = (v) => (v == null || !Number.isFinite(Number(v)) ? null : Number(v));
+function packetOut(pk, known) {
+  const { chan, sender } = packetText(pk, known);
+  return {
+    id: pk.id ?? null,
+    t: toMs(pk.timestamp),
+    type: num(pk.payload_type), kind: str(pk.payload_type_name).slice(0, 20) || null,
+    route: num(pk.route_type), routeName: str(pk.route_type_name).slice(0, 20) || null,
+    hops: num(pk.hop_count),
+    path: (Array.isArray(pk.path_hops) ? pk.path_hops : []).map((x) => str(x).toLowerCase()).filter((x) => /^[0-9a-f]{2,6}$/.test(x)).slice(0, 64),
+    snr: num(pk.snr), rssi: num(pk.rssi), size: num(pk.payload_size),
+    raw: /^[0-9a-f]*$/i.test(str(pk.raw_hex)) ? str(pk.raw_hex).toLowerCase().slice(0, 1024) : null,
+    src: /^[0-9a-f]{2,6}$/i.test(str(pk.src_hash)) ? str(pk.src_hash).toLowerCase() : null,
+    from: pkOf(pk.sender_public_key) ? `mc:${pkOf(pk.sender_public_key)}` : null,
+    name: str(pk.advert_name).slice(0, 40) || null,
+    text: typeof pk.plaintext === 'string' ? pk.plaintext.slice(0, 400) : null,
+    chan, sender,
+  };
+}
 
 module.exports = async function packetsRoutes(req, res, url, p, T) {
   if (p === '/api/live' && req.method === 'GET') {
@@ -19,6 +40,24 @@ module.exports = async function packetsRoutes(req, res, url, p, T) {
     // after größer als der Zähler (Dienst neu gestartet) -> von vorn
     const list = after > live.seq ? live.buf : live.buf.filter((f) => f.seq > after);
     return send(res, 200, { seq: live.seq, flights: list.slice(-100), error: live.error || null });
+  }
+  // Ein einzelnes Paket (Paket-Fenster aus der Live-Karte): MeshMonitor kennt keinen Abruf nach ID, deshalb ab dem
+  // Zeitpunkt des Pakets eine kleine Seite holen und darin die ID suchen. Nichts gespeichert.
+  if (p === '/api/packet' && req.method === 'GET') {
+    if (!state.source) await tick();
+    if (state.source?.protocol !== 'meshcore') return send(res, 404, { error: 'not found' });
+    const id = str(url.searchParams.get('id'));
+    const at = Number(url.searchParams.get('t')) || 0;
+    if (!/^\d{1,15}$/.test(id) || !at) return send(res, 400, { error: 'bad id' });
+    try {
+      const j = await mm(`${sp()}/packets?since=${at - 1}&limit=100`);
+      const pk = asArray(j, 'packets').find((x) => String(x.id) === id);
+      if (!pk) return send(res, 404, { error: T('pk.gone') });
+      return send(res, 200, { packet: packetOut(pk) });
+    } catch (e) {
+      if (e.status === 403) return send(res, 403, { error: `${T('live.noPerm')} (packetmonitor:read)`, code: 'FORBIDDEN' });
+      return mmError(res, e, T);
+    }
   }
   // Paket-Analyzer: eine Seite aus MeshMonitors Paket-Log, gefiltert von MeshMonitor selbst. Wird nur durchgereicht
   // und verschlankt – MeshLink Chat speichert davon nichts. Höchstens 100 Pakete je Abruf, höchstens 2000 tief blättern.
@@ -40,21 +79,8 @@ module.exports = async function packetsRoutes(req, res, url, p, T) {
     const after = Number(q.get('after')) || 0; if (after) qs.set('since', String(after + 1));
     try {
       const j = await mm(`${sp()}/packets?${qs}`);
-      const num = (v) => (v == null || !Number.isFinite(Number(v)) ? null : Number(v));
-      const packets = asArray(j, 'packets').map((pk) => ({
-        id: pk.id ?? null,
-        t: toMs(pk.timestamp),
-        type: num(pk.payload_type), kind: str(pk.payload_type_name).slice(0, 20) || null,
-        route: num(pk.route_type), routeName: str(pk.route_type_name).slice(0, 20) || null,
-        hops: num(pk.hop_count),
-        path: (Array.isArray(pk.path_hops) ? pk.path_hops : []).map((x) => str(x).toLowerCase()).filter((x) => /^[0-9a-f]{2,6}$/.test(x)).slice(0, 64),
-        snr: num(pk.snr), rssi: num(pk.rssi), size: num(pk.payload_size),
-        raw: /^[0-9a-f]*$/i.test(str(pk.raw_hex)) ? str(pk.raw_hex).toLowerCase().slice(0, 1024) : null,
-        src: /^[0-9a-f]{2,6}$/i.test(str(pk.src_hash)) ? str(pk.src_hash).toLowerCase() : null,
-        from: pkOf(pk.sender_public_key) ? `mc:${pkOf(pk.sender_public_key)}` : null,
-        name: str(pk.advert_name).slice(0, 40) || null,
-        text: typeof pk.plaintext === 'string' ? pk.plaintext.slice(0, 400) : null,
-      }));
+      const known = knownChannelHashes();
+      const packets = asArray(j, 'packets').map((pk) => packetOut(pk, known));
       return send(res, 200, { packets, total: num(j?.total) ?? null, offset, limit });
     } catch (e) {
       if (e.status === 403) return send(res, 403, { error: `${T('live.noPerm')} (packetmonitor:read)`, code: 'FORBIDDEN' });

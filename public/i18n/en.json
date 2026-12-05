@@ -345,11 +345,13 @@
   "live.agoS": "{n} s ago",
   "live.agoMin": "{n} min ago",
   "live.time": "Time",
+  "live.openPacket": "Open packet",
   "live.perMin": {
     "one": "{num} packet/min",
     "other": "{num} packets/min"
   },
   "live.noPosCount": "{n} without position",
+  "live.skipCount": "{n} skipped (too many at once)",
   "live.distanceLabel": "Distance",
   "loc.unsupported": "This browser can’t determine a location",
   "loc.https": "Location only works over HTTPS (open MeshLink Chat via your HTTPS address)",
@@ -601,6 +603,9 @@
   "pk.more": "Load older",
   "pk.rFrom": "From",
   "pk.rText": "Text",
+  "pk.rChannel": "Channel",
+  "pk.chanUnknown": "unknown (hash {hash})",
+  "pk.gone": "The packet is no longer in MeshMonitor’s packet log.",
   "pk.rPath": "Path",
   "pk.rAtYou": "At your end",
   "pk.rSize": "Size",
