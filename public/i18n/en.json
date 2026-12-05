@@ -1640,5 +1640,6 @@
   "nc.offline": "not heard for a while",
   "nc.full": "Full profile",
   "nc.lastActive": "last active {ago}",
+  "mention.title": "Wrote in this channel",
   "ask.traffic": "Last 24 h: {sent} packets from it, {relay} relayed ({pct} % of the traffic you hear)."
 }

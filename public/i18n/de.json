@@ -1640,5 +1640,6 @@
   "nc.offline": "länger nicht gehört",
   "nc.full": "Ganzer Steckbrief",
   "nc.lastActive": "zuletzt aktiv {ago}",
+  "mention.title": "Hat in diesem Kanal geschrieben",
   "ask.traffic": "Letzte 24 h: {sent} Pakete von ihm, {relay} weitergeleitet ({pct} % des Verkehrs bei dir)."
 }

@@ -11,6 +11,7 @@ import { RESEND_COOLDOWN_MS } from './meta.js';
 import { scheduleRender } from '../nav.js';
 import { renderReplyBar } from './view.js';
 import { splitMessage, SPLIT_MAX_PARTS } from './split.js';
+import { setupMention } from './mention.js';
 
 // ------------------------------------------------------------------ Emoji-Auswahl (für PC; auf dem Handy hat die Tastatur Emojis)
 
@@ -88,6 +89,7 @@ export function setupComposer() {
   const autosize = () => { ta.style.height = 'auto'; ta.style.height = `${Math.min(ta.scrollHeight, 140)}px`; };
   const saveDraft = (v) => { if (v) save(draftKey, v); else try { localStorage.removeItem(`mc.${draftKey}`); } catch { /* egal */ } };
   ta.addEventListener('input', () => { autosize(); updateCount(); saveDraft(ta.value); });
+  setupMention(ta); // vor dem Enter-zum-Senden: Enter übernimmt zuerst einen Namen aus der @-Auswahl
   ta.addEventListener('keydown', (e) => {
     const touch = matchMedia('(pointer: coarse)').matches;
     if (e.key === 'Enter' && !e.shiftKey && !touch) { e.preventDefault(); $('#composer').requestSubmit(); }

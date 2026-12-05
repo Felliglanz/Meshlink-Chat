@@ -1054,3 +1054,10 @@ span.ico > svg { width: 100%; height: 100%; stroke-width: 2.1; }
 .prof-pk span { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .prof-pk span small { color: var(--muted); font-size: 11.5px; }
 .prof-pk time { color: var(--muted); font-size: 12px; white-space: nowrap; }
+
+/* ---------- @-Auswahl im Kanal (über dem Eingabefeld) */
+.mention-list { position: absolute; bottom: calc(100% + 6px); left: 10px; width: min(300px, calc(100% - 20px)); max-height: 280px; overflow-y: auto; background: var(--panel);
+  border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 8px 28px rgba(0, 0, 0, .25); padding: 4px; z-index: 31; }
+.mention-list .ml-title { font-size: 11.5px; color: var(--muted); padding: 4px 8px 2px; }
+.mention-list button { display: block; width: 100%; text-align: left; padding: 8px 10px; border-radius: 10px; font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mention-list button.on, .mention-list button:hover { background: var(--quote); }
