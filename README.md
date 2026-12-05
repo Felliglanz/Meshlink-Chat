@@ -481,7 +481,10 @@ Texts never go straight into the code: in the app use `T('area.name', { … })`,
 
 | Path | Contents |
 |---|---|
-| `server/server.js` | Node server: login, polling, live stream (SSE), all `/api/…` endpoints. `normNode()`/`normMsg()` know MeshMonitor's data format. |
+| `server/server.js` | start (and `--check`/`--probe`); everything else lives in modules next to it |
+| `server/config.js`, `upstream.js`, `state.js`, `poll.js` | settings and version; MeshMonitor access and its data format (`normNode()`/`normMsg()`); shared in-memory state and live stream (SSE); regular sync with MeshMonitor |
+| `server/nodes.js`, `msgs.js`, `dms.js`, `live.js`, `stats.js`, `repeaters.js`, `watch.js`, `ask.js`, `netch.js`, `forensics.js` | the features: node lookups, messages, DMs, live map, statistics, repeaters and watchdog, Ask the app, channels in the mesh, packet forensics |
+| `server/routes/` | the `/api/…` endpoints by topic (`index.js` checks login and passes the request on) |
 | `server/push.js` | Web push without a library (VAPID derived from `SESSION_SECRET`) |
 | `server/i18n.js` | loads the language files, picks the language per device (cookie `ml_lang`, otherwise browser language) |
 | `public/` | the PWA: `index.html`, `style.css`, `sw.js`, manifest, icons, Leaflet |

@@ -480,7 +480,10 @@ Neue Einträge in `de.json` und `en.json` ergänzen und mit `node scripts/check-
 
 | Pfad | Inhalt |
 |---|---|
-| `server/server.js` | Node-Server: Login, Polling, Live-Stream (SSE), alle `/api/…`-Endpunkte. `normNode()`/`normMsg()` kennen das Datenformat von MeshMonitor. |
+| `server/server.js` | Start (und `--check`/`--probe`); alles andere liegt in Modulen daneben |
+| `server/config.js`, `upstream.js`, `state.js`, `poll.js` | Einstellungen und Version; Zugriff auf MeshMonitor und dessen Datenformat (`normNode()`/`normMsg()`); gemeinsamer Zustand im Speicher und Live-Stream (SSE); regelmäßiger Abgleich mit MeshMonitor |
+| `server/nodes.js`, `msgs.js`, `dms.js`, `live.js`, `stats.js`, `repeaters.js`, `watch.js`, `ask.js`, `netch.js`, `forensics.js` | die Funktionen: Nodes finden, Nachrichten, DMs, Live-Karte, Statistik, Repeater und Wächter, Frag die App, Kanäle im Netz, Paket-Forensik |
+| `server/routes/` | die `/api/…`-Endpunkte nach Thema (`index.js` prüft die Anmeldung und reicht weiter) |
 | `server/push.js` | Web Push ohne Bibliothek (VAPID aus `SESSION_SECRET` abgeleitet) |
 | `server/i18n.js` | lädt die Sprachdateien, wählt die Sprache je Gerät (Cookie `ml_lang`, sonst Browser-Sprache) |
 | `public/` | die PWA: `index.html`, `style.css`, `sw.js`, Manifest, Icons, Leaflet |
