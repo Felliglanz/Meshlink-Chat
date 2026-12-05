@@ -9,6 +9,7 @@ import { node } from '../data.js';
 import { mapPoint, mapScale } from './map.js';
 import { openPacket, pkChannel } from './packets.js';
 import { toast } from '../ui.js';
+import { closeNodeCard, openMapPanel } from './nodecard.js';
 
 // ------------------------------------------------------------------ Live-Pakete auf der Karte
 // Jedes gehörte Paket fliegt als Punkt vom Absender über die Repeater (soweit Position bekannt) zu dir.
@@ -32,6 +33,7 @@ export function liveStop() {
   clearInterval(S.live.timer); S.live.timer = null;
   S.liveLayer?.clearLayers(); S.live.ghosts = [];
   S.map?.closePopup();
+  if (document.getElementById('node-card')?.dataset.live) closeNodeCard();
   $('#live-legend')?.classList.add('hidden');
 }
 async function livePoll() {
@@ -135,14 +137,21 @@ function liveGhost(f, line, pts) {
   S.live.ghosts = (S.live.ghosts || []).filter((x) => S.liveLayer?.hasLayer(x.line));
   S.live.ghosts.push(g);
   while (S.live.ghosts.length > 60) liveDropGhost(S.live.ghosts[0]);
-  hit.on('click', (e) => {
+  hit.on('click', () => {
     g.open = true;
     g.w = g.w || line.options.weight;
     line.setStyle({ opacity: 1, weight: g.w * 1.6 });
     line.bringToFront();
-    const pop = L.popup({ className: 'live-pop', maxWidth: 280, autoPanPadding: [16, 16] }).setLatLng(e.latlng).setContent(livePacketHtml(f)).openOn(S.map)
-      .on('remove', () => { g.open = false; g.until = Math.max(g.until, Date.now() + 3000); line.setStyle({ opacity: 0.35, weight: g.w }); });
-    pop.getElement()?.querySelector('[data-live-open]')?.addEventListener('click', () => liveOpenPacket(f));
+    // Im Fenster über der Karte (PC rechts, Handy von unten) statt als Karten-Popup: die Karte springt nicht
+    // und lange Wege lassen sich scrollen
+    const { label, head, body } = livePacketParts(f);
+    const el = openMapPanel({
+      label, head, body: `<div class="live-pkt nc-live">${body}</div>`,
+      foot: f.id != null ? `<button class="sheet-btn primary" data-live-open>${ic('pulse')}${T('live.openPacket')}</button>` : '',
+      onClick: (ev) => { if (ev.target.closest('[data-live-open]')) liveOpenPacket(f); },
+      close: () => { g.open = false; g.until = Math.max(g.until, Date.now() + 3000); line.setStyle({ opacity: 0.35, weight: g.w }); },
+    });
+    if (el) el.dataset.live = '1';
   });
   const tick = () => {
     if (!S.map || !S.liveLayer?.hasLayer(line)) return;
@@ -191,7 +200,7 @@ function liveDistanceRows(f, row) {
   const note = missing ? `<small class="lp-note">${esc(T('live.missing', { n: missing }))}${originOk ? '' : ` ${esc(T('live.alsoSender'))}`}</small>` : '';
   return row(T('live.distance'), `${esc(main)}${note}`) + (originOk && legs > 1 ? row(T('live.airline'), esc(T('live.directToSender', { km: fmtKm(distKm(stops[0], me)) }))) : '');
 }
-function livePacketHtml(f) {
+function livePacketParts(f) {
   const [color, label] = liveKind(f.kind);
   const fromNode = f.from ? node(f.from) : null;
   let from = f.name || f.sender || fromNode?.long || fromNode?.short || null;
@@ -202,19 +211,19 @@ function livePacketHtml(f) {
   const row = (k, v) => (v ? `<div class="lp-row"><span>${esc(k)}</span><b>${v}</b></div>` : '');
   const sig = [f.snr != null ? `SNR ${nf(f.snr, 1)} dB` : '', f.rssi != null ? `RSSI ${nf(f.rssi)} dBm` : ''].filter(Boolean).join(' · ');
   const route = { FLOOD: T('live.rFlood'), DIRECT: T('live.rDirect'), TRANSPORT_FLOOD: T('pk.rFloodScope'), TRANSPORT_DIRECT: T('pk.rDirectScope') }[f.route] || f.route;
-  return `<div class="map-pop live-pkt">
-    <div class="lp-head"><i style="background:${color}"></i><b>${esc(label)}</b><small>${esc(f.kind || '')}</small><span>${ago < 60 ? T('live.agoS', { n: ago }) : T('live.agoMin', { n: Math.round(ago / 60) })}</span></div>
-    ${row(T('pk.rFrom'), esc(from || T('common.unknown')))}
+  return {
+    label,
+    head: `<b class="nc-pk"><i style="background:${color}"></i>${esc(label)}</b>
+      <small>${esc(f.kind || '')} · ${ago < 60 ? T('live.agoS', { n: ago }) : T('live.agoMin', { n: Math.round(ago / 60) })} · ${esc(new Date(f.t).toLocaleTimeString(LOC))}</small>`,
+    body: `${row(T('pk.rFrom'), esc(from || T('common.unknown')))}
     ${f.chan ? row(T('pk.rChannel'), esc(pkChannel(f.chan))) : ''}
     ${f.text ? `<div class="lp-text">${esc(f.text)}</div>` : ''}
     ${row(T('pk.rPath'), way.map(esc).join(' › '))}
     ${row('Hops', `${nf(hops)}${hops === 0 ? ` (${T('pk.heardDirect')})` : ''}${route ? ` · ${esc(route)}` : ''}`)}
     ${liveDistanceRows(f, row)}
     ${row(T('pk.rAtYou'), esc(sig))}
-    ${row(T('pk.rSize'), f.size != null ? esc(T('pk.nBytes', { n: nf(f.size) })) : '')}
-    ${row(T('live.time'), esc(new Date(f.t).toLocaleTimeString(LOC)))}
-    ${f.id != null ? `<button class="route-map lp-open" data-live-open>${ic('pulse')}${T('live.openPacket')}</button>` : ''}
-  </div>`;
+    ${row(T('pk.rSize'), f.size != null ? esc(T('pk.nBytes', { n: nf(f.size) })) : '')}`,
+  };
 }
 // „Paket öffnen“: das eine Paket frisch vom Server holen (Rohdaten für die Aufschlüsselung) und im selben Fenster
 // zeigen wie der Paket-Analyzer – als Blatt über der Karte; Schließen = zurück zur laufenden Karte.

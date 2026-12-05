@@ -11,7 +11,7 @@ What changed from version to version, in plain words. The newest version is at t
 
 | Version | Date | Highlights |
 |---|---|---|
-| [1.13](#1131--2026-12-05) | Dec 2026 | Map and nodes in detail: live popup with text, open packet, node profile, @ picker |
+| [1.13](#1132--2026-12-05) | Dec 2026 | Map and nodes in detail: live popup with text, open packet, node profile, @ picker |
 | [1.12](#1120--2026-12-03) | Dec 2026 | Channels on the mesh: find and add public hashtag channels |
 | [1.11](#1112--2026-12-03) | Dec 2026 | Statistics with packet forensics, foreign channels and automations |
 | [1.10](#1107--2026-12-01) | Nov 2026 | Server settings in the app, channels & scopes, DM diagnosis, splitting long messages |
@@ -22,6 +22,10 @@ What changed from version to version, in plain words. The newest version is at t
 | [1.0–1.3](#130--2026-11-15) | Nov 2026 | First version, two languages, repeater packet traffic |
 
 ---
+
+## 1.13.2 – 2026-12-05
+
+- Map: tapping a live packet trace now opens the details in the same window as a node profile (right side on a PC, from the bottom on a phone) instead of a map popup. The map no longer jumps when it opens, and long paths with many hops can be scrolled instead of being cut off.
 
 ## 1.13.1 – 2026-12-05
 

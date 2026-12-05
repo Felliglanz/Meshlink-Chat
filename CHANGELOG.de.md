@@ -11,7 +11,7 @@ Was sich von Version zu Version geändert hat, in Alltagssprache. Die neueste Ve
 
 | Version | Datum | Das Wichtigste |
 |---|---|---|
-| [1.13](#1131--2026-12-05) | Dez. 2026 | Karte und Nodes im Detail: Live-Popup mit Text, Paket öffnen, Node-Steckbrief, @-Auswahl |
+| [1.13](#1132--2026-12-05) | Dez. 2026 | Karte und Nodes im Detail: Live-Popup mit Text, Paket öffnen, Node-Steckbrief, @-Auswahl |
 | [1.12](#1120--2026-12-03) | Dez. 2026 | Kanäle im Netz: öffentliche Hashtag-Kanäle finden und hinzufügen |
 | [1.11](#1112--2026-12-03) | Dez. 2026 | Statistik mit Paket-Forensik, fremden Kanälen und Automatiken |
 | [1.10](#1107--2026-12-01) | Nov. 2026 | Server-Einstellungen in der App, Kanäle & Scopes, DM-Diagnose, lange Nachrichten teilen |
@@ -22,6 +22,10 @@ Was sich von Version zu Version geändert hat, in Alltagssprache. Die neueste Ve
 | [1.0–1.3](#130--2026-11-15) | Nov. 2026 | Erste Version, zwei Sprachen, Paketverkehr der Repeater |
 
 ---
+
+## 1.13.2 – 2026-12-05
+
+- Karte: Ein angetipptes Live-Paket öffnet jetzt im selben Fenster wie der Node-Steckbrief (am PC rechts, am Handy von unten) statt als Karten-Popup. Die Karte springt beim Öffnen nicht mehr weg, und lange Wege mit vielen Hops lassen sich scrollen statt unten abgeschnitten zu sein.
 
 ## 1.13.1 – 2026-12-05
 
