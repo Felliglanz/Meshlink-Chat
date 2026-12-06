@@ -245,10 +245,16 @@ if (process.env.MOCK_PROTO === 'meshcore') {
   mk({ fromName: 'Alex', text: 'test', channel: 4 });
   mk({ fromName: 'Echo-Bot', text: '👋@[Alex]|5 Hops bis Bergdorf', channel: 4 });
   mk({ fromName: 'Chris Mobil', text: '@[Mesh@Home🤖] hörst du mich?', channel: 0 });
-  mk({ fromName: 'Alex', text: 'Treffpunkt 📍 51.22012, 9.99310 – Plan unter https://example.org/plan.', channel: 0 });
+  const fTarget = `${Date.now() - 90000}-ft`; // feste ID: Ziel einer fremden Reaktion (Regressionstest)
+  mk({ id: fTarget, fromName: 'Alex', text: 'Treffpunkt 📍 51.22012, 9.99310 – Plan unter https://example.org/plan.', channel: 0 });
   mk({ fromName: 'Mesh-Mobil🤖', text: 'Test vom zweiten Node', channel: 0 });
   mk({ fromName: 'Chris Mobil', text: 'Wer Lust hat: heute Abend in #kaffeeklatsch', channel: 0 }); // erwähnter Kanal (Kanäle im Netz)
-  mk({ id: `sent-${Date.now() - 100000}-a`, fromNodeId: `mc:${MEPK}`, fromPublicKey: MEPK, fromName: 'Mesh@Home🤖', text: '@[Chris Mobil] ja, laut und klar', channel: 0, hopCount: null });
+  const oTarget = `sent-${Date.now() - 100000}-a`;
+  mk({ id: oTarget, fromNodeId: `mc:${MEPK}`, fromPublicKey: MEPK, fromName: 'Mesh@Home🤖', text: '@[Chris Mobil] ja, laut und klar', channel: 0, hopCount: null });
+  // Reaktionen wie im echten MeshMonitor: NUR über den MeshCore-Teil (…/meshcore/messages), nie in der v1-Liste.
+  // Eine auf meine Nachricht, eine auf eine fremde – beide müssen als Emoji unter der Zielnachricht erscheinen.
+  mk({ fromName: 'Chris Mobil', text: '👍', channel: 0, reactionEmoji: '👍', reactionTargetId: oTarget });
+  mk({ fromName: 'Bob Handy', text: '❤️', channel: 0, reactionEmoji: '❤️', reactionTargetId: fTarget });
   mk({ fromNodeId: `mc:${pk('b').slice(0, 12)}`, fromName: 'R2-D2', toNodeId: `mc:${MEPK}`, toPublicKey: MEPK, text: 'BrrrrPeep - Hello Master Max 👋', channel: -1 });
   mk({ id: `sent-${Date.now() - 50000}-b`, fromNodeId: `mc:${MEPK}`, fromPublicKey: MEPK, fromName: 'Mesh@Home🤖', toNodeId: `mc:${pk('b')}`, toPublicKey: pk('b'), text: 'Ping', channel: -1, hopCount: null });
   mk({ fromName: '??', text: 'kaputt', channel: 52062 });

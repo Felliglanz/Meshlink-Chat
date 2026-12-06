@@ -11,7 +11,7 @@ What changed from version to version, in plain words. The newest version is at t
 
 | Version | Date | Highlights |
 |---|---|---|
-| [1.13](#1133--2026-12-05) | Dec 2026 | Map and nodes in detail: live popup with text, open packet, node profile, @ picker |
+| [1.13](#1134--2026-12-06) | Dec 2026 | Map and nodes in detail: live popup with text, open packet, node profile, @ picker |
 | [1.12](#1120--2026-12-03) | Dec 2026 | Channels on the mesh: find and add public hashtag channels |
 | [1.11](#1112--2026-12-03) | Dec 2026 | Statistics with packet forensics, foreign channels and automations |
 | [1.10](#1107--2026-12-01) | Nov 2026 | Server settings in the app, channels & scopes, DM diagnosis, splitting long messages |
@@ -22,6 +22,10 @@ What changed from version to version, in plain words. The newest version is at t
 | [1.0–1.3](#130--2026-11-15) | Nov 2026 | First version, two languages, repeater packet traffic |
 
 ---
+
+## 1.13.4 – 2026-12-06
+
+- Reactions (emoji) that others send to your messages are now shown again, as a small emoji under the message – on your own messages and on other people's. MeshMonitor delivers reactions on a separate channel that never appears in the normal message list, so the app did not turn them into something it could display. Only the emoji is shown, never the raw reaction text or any id.
 
 ## 1.13.3 – 2026-12-05
 

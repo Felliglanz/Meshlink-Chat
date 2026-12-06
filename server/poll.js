@@ -156,12 +156,15 @@ async function pollMessages() {
   if (state.source.protocol === 'meshcore') {
     const need = full || pendingDms().length || recentOwnDms() || echoOpen() || rawList.some((r) => !state.msgs.has(str(r.id)) && !state.scopes.has(str(r.id)));
     if (need) {
-      const seen = await fetchReactions(full).catch((e) => { console.error('[react]', e.status || '', e.message); return null; });
+      const res = await fetchReactions(full).catch((e) => { console.error('[react]', e.status || '', e.message); return null; });
+      const seen = res?.ids || null;
+      if (res?.changed?.length) { for (const m of res.changed) { changed.push(m); if (state.pushReady || (catchUp && m.ts > BOOT_TS - CATCH_UP_MS)) maybePush(m); } }
       // Volles Mesh: eine wartende DM ist schon aus den letzten 200 gerutscht (typisch nach einem Resend Minuten später).
       // Dann tiefer nachsehen (1000, so viele hält MeshMonitor im Speicher) – höchstens alle 15 s, nicht bei jedem Abruf.
       if (seen && !full && Date.now() - (state.deepAt || 0) > 15000 && pendingDms().some((m) => !seen.has(m.id))) {
         state.deepAt = Date.now();
-        await fetchReactions(true).catch((e) => console.error('[react]', e.status || '', e.message));
+        const deep = await fetchReactions(true).catch((e) => { console.error('[react]', e.status || '', e.message); return null; });
+        if (deep?.changed?.length) { for (const m of deep.changed) { changed.push(m); if (state.pushReady || (catchUp && m.ts > BOOT_TS - CATCH_UP_MS)) maybePush(m); } }
       }
     }
   }

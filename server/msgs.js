@@ -29,14 +29,18 @@ function buildMsg(raw) {
   return m;
 }
 
-// Rückgabe: IDs, die in der Antwort standen (damit der Aufrufer sieht, ob eine wartende DM fehlte)
+// Rückgabe: { ids, changed } – ids = alle IDs aus der Antwort (damit der Aufrufer sieht, ob eine wartende DM fehlte),
+// changed = neu angelegte/geänderte Reaktionsnachrichten. MeshMonitors v1-Nachrichtenliste enthält Reaktionen NIE
+// (im Quellcode herausgefiltert), nur dieser MeshCore-Teil liefert sie. Darum werden sie hier zu Nachrichten gemacht,
+// sonst erscheint das Emoji nie unter der Zielnachricht. Angezeigt wird nur das Emoji – der rohe Text/die ID nie.
 async function fetchReactions(full) {
   const list = asArray(await mm(`/api/sources/${encodeURIComponent(state.source.id)}/meshcore/messages?limit=${full ? 1000 : 200}`, { raw: true }), 'messages');
   const ids = new Set();
+  const reactionRows = [];
   for (const r of list) {
     if (!r?.id) continue;
     ids.add(str(r.id));
-    if (r.reactionEmoji && r.reactionTargetId) state.reactions.set(str(r.id), { target: str(r.reactionTargetId), emoji: str(r.reactionEmoji) });
+    if (r.reactionEmoji && r.reactionTargetId) { state.reactions.set(str(r.id), { target: str(r.reactionTargetId), emoji: str(r.reactionEmoji) }); reactionRows.push(r); }
     // scopeCode: 0 = ohne Scope, >0 = mit Scope (Name nur, wenn MeshMonitor die Region kennt), null = unbekannt
     const code = r.scopeCode == null ? null : Number(r.scopeCode);
     const name = str(r.scopeName).trim() || null;
@@ -68,7 +72,18 @@ async function fetchReactions(full) {
     }
   }
   flushEchoLog();
-  return ids;
+  // Reaktionen als Nachrichten anlegen (state.reactions ist oben schon gesetzt, buildMsg macht daraus reaction=true
+  // mit Emoji und replyId=Ziel). Im Chat werden reaction-Nachrichten nicht als Blase, sondern nur als Emoji unter
+  // der Zielnachricht gezeigt – die rohe Nachricht/ID sieht niemand.
+  const changed = [];
+  for (const r of reactionRows) {
+    const m = buildMsg(r);
+    if (!m || !m.reaction) continue;
+    const sig = JSON.stringify(m);
+    const prev = state.msgs.get(m.id);
+    if (!prev || prev.sig !== sig) { state.msgs.set(m.id, { msg: m, sig }); changed.push(m); }
+  }
+  return { ids, changed };
 }
 
 // Protokoll: je Nachricht eine Zeile mit dem Endstand, sobald 20 s nichts mehr dazukam (statt einer Zeile je neuem
