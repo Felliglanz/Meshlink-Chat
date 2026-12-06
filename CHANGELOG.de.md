@@ -11,7 +11,7 @@ Was sich von Version zu Version geändert hat, in Alltagssprache. Die neueste Ve
 
 | Version | Datum | Das Wichtigste |
 |---|---|---|
-| [1.13](#1134--2026-12-06) | Dez. 2026 | Karte und Nodes im Detail: Live-Popup mit Text, Paket öffnen, Node-Steckbrief, @-Auswahl |
+| [1.13](#1135--2026-12-07) | Dez. 2026 | Karte und Nodes im Detail: Live-Popup mit Text, Paket öffnen, Node-Steckbrief, @-Auswahl |
 | [1.12](#1120--2026-12-03) | Dez. 2026 | Kanäle im Netz: öffentliche Hashtag-Kanäle finden und hinzufügen |
 | [1.11](#1112--2026-12-03) | Dez. 2026 | Statistik mit Paket-Forensik, fremden Kanälen und Automatiken |
 | [1.10](#1107--2026-12-01) | Nov. 2026 | Server-Einstellungen in der App, Kanäle & Scopes, DM-Diagnose, lange Nachrichten teilen |
@@ -22,6 +22,10 @@ Was sich von Version zu Version geändert hat, in Alltagssprache. Die neueste Ve
 | [1.0–1.3](#130--2026-11-15) | Nov. 2026 | Erste Version, zwei Sprachen, Paketverkehr der Repeater |
 
 ---
+
+## 1.13.5 – 2026-12-07
+
+- Ein Tipp auf ein Reaktions-Emoji zeigt jetzt, wer reagiert hat (kleines Fenster mit den Namen). Vorher ging das nur mit der Maus (drüberfahren) und am Handy gar nicht. Tippen löst auch nicht mehr versehentlich eine eigene Reaktion aus. Neue Reaktionen setzt man weiter über langes Drücken auf die Nachricht; in MeshCore lassen sich Reaktionen nicht zurücknehmen.
 
 ## 1.13.4 – 2026-12-06
 

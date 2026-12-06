@@ -265,6 +265,11 @@ svg .fill { fill: currentColor; stroke: none; }
 .emoji { font-size: 28px; width: 42px; height: 46px; border-radius: 12px; display: grid; place-items: center; }
 .emoji:active { background: var(--quote); transform: scale(1.15); }
 .emoji.more { background: var(--quote); width: 42px; color: var(--muted); }
+.react-who { display: flex; flex-direction: column; gap: 2px; padding: 2px 4px 6px; }
+.react-who-row { display: flex; gap: 10px; align-items: baseline; padding: 6px 6px; border-radius: 10px; }
+.react-who-row:hover { background: var(--hover, rgba(127, 127, 127, 0.08)); }
+.react-who-row .rw-emoji { font-size: 20px; flex-shrink: 0; min-width: 26px; }
+.react-who-row .rw-names { color: var(--fg); font-size: 14.5px; line-height: 1.35; }
 .sheet-preview { font-size: 13.5px; color: var(--muted); padding: 4px 8px 10px; }
 .sheet-preview div { color: var(--fg); margin-top: 3px; font-size: 15px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; }
 .sheet-btn { display: block; width: 100%; text-align: left; padding: 13px 12px; border-radius: 10px; font-size: 16px; }

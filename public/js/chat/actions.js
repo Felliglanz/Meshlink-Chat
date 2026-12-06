@@ -140,7 +140,7 @@ export function setupMessageGestures() {
       return;
     }
     const chip = e.target.closest('[data-react]');
-    if (chip) { sendReaction(chip.dataset.target, chip.dataset.react); return; }
+    if (chip) { openReactors(chip.dataset.target); return; }
     const q = e.target.closest('[data-jump]');
     if (q) {
       const row = el.querySelector(`[data-id="${CSS.escape(q.dataset.jump)}"]`);
@@ -159,6 +159,25 @@ export function setupMessageGestures() {
     if (lastTap.id === id && now - lastTap.t < 300) { lastTap = { id: null, t: 0 }; sendReaction(id, '❤️'); }
     else lastTap = { id, t: now };
   });
+}
+
+// Tipp auf ein Reaktions-Emoji zeigt, WER reagiert hat (am Handy gibt es kein „Maus drüber“). Eine neue Reaktion
+// setzt man weiter über langes Drücken auf die Nachricht – Reaktionen lassen sich in MeshCore nicht zurücknehmen.
+function openReactors(id) {
+  const m = S.msgs.get(id);
+  if (!m) return;
+  const rs = [...S.msgs.values()].filter((r) => r.reaction && r.replyId != null
+    && (String(r.replyId) === m.id || (m.packetId && String(r.replyId) === String(m.packetId))));
+  if (!rs.length) return;
+  const byEmoji = new Map();
+  for (const r of rs) {
+    if (!byEmoji.has(r.emoji)) byEmoji.set(r.emoji, []);
+    byEmoji.get(r.emoji).push(isMine(r) ? T('common.you') : nodeName(r.from));
+  }
+  openSheet(`
+    <div class="sheet-preview"><b>${T('react.who')}</b></div>
+    <div class="react-who">${[...byEmoji].map(([e, who]) => `<div class="react-who-row"><span class="rw-emoji">${esc(e)}</span><span class="rw-names">${who.map(esc).join(', ')}</span></div>`).join('')}</div>
+    <button class="sheet-btn cancel" data-close>${T('common.close')}</button>`);
 }
 
 const ownDmTools = (m) => S.source?.protocol === 'meshcore' && isMine(m) && m.dm && /^mc:[0-9a-f]{64}$/i.test(m.to || '') && !m.reaction;

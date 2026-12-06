@@ -687,6 +687,7 @@
   "reach.hearsX": "{a} hears {b}",
   "reach.mapTitle": "Reach of {name}",
   "reach.mapNote": "with position · green: mutual · blue: it hears them · orange: they hear it",
+  "react.who": "Who reacted",
   "react.notPossible": "Reacting to this message isn’t possible",
   "react.dup": "You already sent this reaction",
   "react.outboundOff": "Sending reactions is turned off for this source in MeshMonitor",

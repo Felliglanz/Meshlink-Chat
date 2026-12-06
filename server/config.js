@@ -3,7 +3,7 @@
 const crypto = require('node:crypto');
 const path = require('node:path');
 
-const VERSION = '1.13.4';
+const VERSION = '1.13.5';
 const cfg = {
   // BIND_ADDR/HOST_PORT aus der .env; HOST/PORT haben Vorrang (ältere Installationen)
   port: Number(process.env.PORT || process.env.HOST_PORT || 8090),
